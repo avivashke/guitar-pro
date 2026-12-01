@@ -287,7 +287,12 @@ function App() {
     setError('')
     try {
       const r = await request<{ title: string; text: string }>(`/api/fetch-page?url=${encodeURIComponent(url)}`)
-      const text = r.text
+      let text = r.text
+      // Normalize Ultimate Guitar chord markup into ChordPro inline chords
+      text = text.replace(/\[ch\]([^\]]+)\[\/ch\]/gi, '[$1]')
+      text = text.replace(/\[tab\]/gi, '').replace(/\[\/tab\]/gi, '')
+      text = text.replace(/\[(Intro|Verse|Chorus|Bridge|Outro|Solo|Interlude|Pre-Chorus)\]/gi, '$1')
+      text = text.replace(/\r\n/g, '\n')
       const titleGuess = r.title || searchQuery || 'Imported song'
       // extract YouTube id if present
       const ytMatch = text.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([A-Za-z0-9_-]{11})/)

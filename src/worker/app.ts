@@ -42,31 +42,31 @@ export function createApp(authenticate: Authenticate = currentUser) {
   app.get('/api/search', async (c) => {
     const q = c.req.query('q')?.trim()
     if (!q) return c.json({ results: [] })
-    const url = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(q + ' chords lyrics')}`
+    const url = `https://www.ultimate-guitar.com/search.php?search_type=title&value=${encodeURIComponent(q)}`
     try {
       const res = await fetch(url, {
         headers: {
           'User-Agent':
-            'Mozilla/5.0 (compatible; GuitarPro/1.0; +https://github.com/avivashke/guitar-pro)',
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
           Accept: 'text/html',
         },
       })
       const html = await res.text()
       const results: { title: string; url: string; snippet: string }[] = []
-      const linkRe = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi
-      const snipRe = /<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi
-      const links = [...html.matchAll(linkRe)]
-      const snips = [...html.matchAll(snipRe)]
-      links.forEach((m, i) => {
-        let href = m[1]
-        const u = new URL(href, 'https://duckduckgo.com')
-        const uddg = u.searchParams.get('uddg')
-        if (uddg) href = decodeURIComponent(uddg)
-        const title = m[2].replace(/<[^>]+>/g, '').trim()
-        const snippet = (snips[i]?.[1] || '').replace(/<[^>]+>/g, '').trim()
-        if (href.startsWith('http')) results.push({ title, url: href, snippet })
-      })
-      return c.json({ results: results.slice(0, 20) })
+      const seen = new Set<string>()
+      const re = /&quot;song_name&quot;:&quot;([^&]+)&quot;[\s\S]*?&quot;artist_name&quot;:&quot;([^&]+)&quot;[\s\S]*?&quot;tab_url&quot;:&quot;(https:\/\/tabs\.ultimate-guitar\.com\/tab\/[^&]+)&quot;/g
+      for (const m of html.matchAll(re)) {
+        const song = m[1].trim()
+        const artist = m[2].trim()
+        const tabUrl = m[3].trim()
+        if (seen.has(tabUrl)) continue
+        seen.add(tabUrl)
+        // prefer chord tabs
+        if (!/chords/i.test(tabUrl)) continue
+        results.push({ title: `${song} - ${artist}`, url: tabUrl, snippet: '' })
+        if (results.length >= 20) break
+      }
+      return c.json({ results })
     } catch (e) {
       return c.json({ results: [], error: String(e) })
     }
@@ -84,18 +84,49 @@ export function createApp(authenticate: Authenticate = currentUser) {
         },
       })
       const html = await res.text()
-      // strip scripts/styles
-      const cleaned = html
-        .replace(/<script[\s\S]*?<\/script>/gi, '')
-        .replace(/<style[\s\S]*?<\/style>/gi, '')
-        .replace(/<[^>]+>/g, '\n')
-        .replace(/&nbsp;/g, ' ')
-        .replace(/&amp;/g, '&')
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>')
-        .replace(/\n{3,}/g, '\n\n')
       const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)
-      return c.json({ title: titleMatch?.[1]?.trim() || '', text: cleaned.trim().slice(0, 200000) })
+      const title = titleMatch?.[1]?.trim() || ''
+      // Try to extract embedded chord content (e.g. Ultimate Guitar wiki_tab)
+      let extracted = ''
+      const contentRe = /&quot;content&quot;:\s*&quot;([\s\S]*?)&quot;/g
+      for (const m of html.matchAll(contentRe)) {
+        const val = m[1]
+        if (val.includes('[ch]') && val.length > extracted.length) extracted = val
+      }
+      // fallback: any content field containing [ch]
+      if (!extracted) {
+        const re2 = /"content"\s*:\s*"([\s\S]*?)"/g
+        for (const m of html.matchAll(re2)) {
+          const val = m[1]
+          if (val.includes('[ch]') && val.length > extracted.length) extracted = val
+        }
+      }
+      let text: string
+      if (extracted) {
+        text = extracted
+          .replace(/\\r\\n/g, '\n')
+          .replace(/\\n/g, '\n')
+          .replace(/\\r/g, '\n')
+          .replace(/\\t/g, '\t')
+          .replace(/\\"/g, '"')
+          .replace(/\\\\/g, '\\')
+          .replace(/&quot;/g, '"')
+          .replace(/&amp;/g, '&')
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>')
+          .replace(/&nbsp;/g, ' ')
+      } else {
+        text = html
+          .replace(/<script[\s\S]*?<\/script>/gi, '')
+          .replace(/<style[\s\S]*?<\/style>/gi, '')
+          .replace(/<[^>]+>/g, '\n')
+          .replace(/&nbsp;/g, ' ')
+          .replace(/&amp;/g, '&')
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>')
+          .replace(/\n{3,}/g, '\n\n')
+      }
+      return c.json({ title, text: text.trim().slice(0, 200000) })
     } catch (e) {
       return c.json({ error: String(e) }, 500)
     }
