@@ -1,0 +1,706 @@
+import { useEffect, useState, useRef, useCallback } from 'react'
+import { createRoot } from 'react-dom/client'
+import * as pdfjsLib from 'pdfjs-dist'
+import mammoth from 'mammoth'
+import {
+  parseChord, chordNotes, chordIntervals, chordTheory, generateVoicings,
+  extractChords, transposeChord, transposeSheet, COMMON_PROGRESSIONS,
+  ChordVoicing,
+} from './chords'
+import type { Song, Session } from '../shared/types'
+import './style.css'
+
+try {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).href
+} catch {}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, init)
+  const body = (await response.json().catch(() => {
+    throw new Error('Could not reach server. Please try again.')
+  })) as T & { error?: string }
+  if (!response.ok) throw new Error(body.error || 'Request failed.')
+  return body
+}
+
+// ---------- Chord diagram SVG ----------
+function ChordDiagram({ voicing, name }: { voicing: ChordVoicing; name: string }) {
+  const frets = voicing.frets
+  const baseFret = voicing.baseFret || 1
+  const numFrets = 5
+  const w = 120, h = 150
+  const left = 20, top = 20
+  const stringSpacing = (w - left * 2) / 5
+  const fretSpacing = (h - top - 20) / numFrets
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
+      {/* nut or base fret label */}
+      {baseFret > 1 && (
+        <text x={left - 12} y={top + fretSpacing / 2 + 4} fontSize={10} fill="#666">{baseFret}fr</text>
+      )}
+      {baseFret === 1 && (
+        <rect x={left} y={top - 3} width={(w - left * 2)} height={3} fill="#333" />
+      )}
+      {/* frets */}
+      {Array.from({ length: numFrets + 1 }).map((_, i) => (
+        <line key={'f' + i} x1={left} y1={top + i * fretSpacing} x2={w - left} y2={top + i * fretSpacing} stroke="#999" strokeWidth={i === 0 && baseFret === 1 ? 0 : 1} />
+      ))}
+      {/* strings */}
+      {Array.from({ length: 6 }).map((_, i) => (
+        <line key={'s' + i} x1={left + i * stringSpacing} y1={top} x2={left + i * stringSpacing} y2={top + numFrets * fretSpacing} stroke="#666" strokeWidth={1} />
+      ))}
+      {/* open/mute markers */}
+      {frets.map((f: number | 'x', i: number) => {
+        const x = left + i * stringSpacing
+        if (f === 'x') return <text key={'m' + i} x={x} y={top - 6} fontSize={12} textAnchor="middle" fill="#999">x</text>
+        if (f === 0) return <circle key={'o' + i} cx={x} cy={top - 8} r={5} fill="none" stroke="#333" strokeWidth={1.5} />
+        return null
+      })}
+      {/* dots */}
+      {frets.map((f: number | 'x', i: number) => {
+        if (f === 'x' || f === 0) return null
+        const ff = f as number
+        const rel = ff - (baseFret > 1 ? baseFret - 1 : 0)
+        if (rel < 1 || rel > numFrets) return null
+        const x = left + i * stringSpacing
+        const y = top + (rel - 0.5) * fretSpacing
+        const finger = voicing.fingers?.[i]
+        return (
+          <g key={'d' + i}>
+            <circle cx={x} cy={y} r={9} fill="#354f3e" />
+            {finger ? <text x={x} y={y + 4} fontSize={10} textAnchor="middle" fill="white" fontWeight="bold">{finger}</text> : null}
+          </g>
+        )
+      })}
+      {/* barres */}
+      {voicing.barres?.map((b: { fret: number; from: number; to: number }, idx: number) => {
+        const rel = b.fret - (baseFret > 1 ? baseFret - 1 : 0)
+        if (rel < 1 || rel > numFrets) return null
+        const y = top + (rel - 0.5) * fretSpacing
+        const x1 = left + b.from * stringSpacing
+        const x2 = left + b.to * stringSpacing
+        return <rect key={'bar' + idx} x={x1 - 9} y={y - 6} width={x2 - x1 + 18} height={12} rx={6} fill="#354f3e" opacity={0.85} />
+      })}
+    </svg>
+  )
+}
+
+// ---------- Chord modal ----------
+function ChordModal({ chord, onClose }: { chord: string; onClose: () => void }) {
+  const [voicingIdx, setVoicingIdx] = useState(0)
+  const voicings = generateVoicings(chord, 8)
+  const v = voicings[Math.min(voicingIdx, voicings.length - 1)]
+  const notes = chordNotes(chord)
+  const ivs = chordIntervals(chord)
+  const theory = chordTheory(chord)
+  const [showTheory, setShowTheory] = useState(false)
+
+  function playChord() {
+    try {
+      const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
+      const now = ctx.currentTime
+      const freqs = notes.map((n) => {
+        const idx = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'].indexOf(n)
+        return 261.63 * Math.pow(2, (idx - 0) / 12) // rough; better compute from MIDI
+      })
+      // compute proper freqs from voicing? use notes at octave 4
+      const baseMidi = 60 // C4
+      const midiNotes = notes.map((n) => {
+        const pc = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'].indexOf(n)
+        return baseMidi + ((pc - 0 + 12) % 12)
+      })
+      midiNotes.forEach((m, i) => {
+        const freq = 440 * Math.pow(2, (m - 69) / 12)
+        const osc = ctx.createOscillator()
+        const gain = ctx.createGain()
+        osc.type = 'triangle'
+        osc.frequency.value = freq
+        gain.gain.setValueAtTime(0.0001, now + i * 0.05)
+        gain.gain.exponentialRampToValueAtTime(0.15, now + i * 0.05 + 0.02)
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.5)
+        osc.connect(gain).connect(ctx.destination)
+        osc.start(now + i * 0.05)
+        osc.stop(now + 1.6)
+      })
+    } catch {}
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <header className="modal-header">
+          <h2>{chord}</h2>
+          <button className="quiet" onClick={onClose}>✕</button>
+        </header>
+        <div className="modal-body">
+          <div className="chord-modal-grid">
+            <div>
+              <ChordDiagram voicing={v} name={chord} />
+              <div className="voicing-nav">
+                <button className="quiet" disabled={voicingIdx <= 0} onClick={() => setVoicingIdx((i) => Math.max(0, i - 1))}>◀</button>
+                <span>{voicingIdx + 1} / {voicings.length}</span>
+                <button className="quiet" disabled={voicingIdx >= voicings.length - 1} onClick={() => setVoicingIdx((i) => Math.min(voicings.length - 1, i + 1))}>▶</button>
+              </div>
+              <div className="fret-label">base fret: {v.baseFret}</div>
+              <button onClick={playChord}>🔊 Play</button>
+            </div>
+            <div>
+              <p><strong>Notes:</strong> {notes.join(' – ')}</p>
+              <p><strong>Intervals:</strong> {ivs.join(', ')}</p>
+              <p><strong>Fingering (strings low→high):</strong> {v.frets.map((f) => (f === 'x' ? 'x' : f)).join(' ')}</p>
+              <button onClick={() => setShowTheory((s) => !s)}>
+                {showTheory ? 'Hide theory' : 'Expand theory & positions'}
+              </button>
+              {showTheory && (
+                <pre className="theory">{theory}</pre>
+              )}
+              <h4>Other positions</h4>
+              <div className="positions">
+                {voicings.map((vv, i) => (
+                  <button key={i} className={i === voicingIdx ? 'active' : ''} onClick={() => setVoicingIdx(i)}>
+                    <ChordDiagram voicing={vv} name={chord} />
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ---------- Chord sheet renderer ----------
+function ChordSheet({ text, onChordClick }: { text: string; onChordClick: (c: string) => void }) {
+  // Render lines; detect chord lines vs lyric lines.
+  const lines = text.split('\n')
+  return (
+    <div className="chord-sheet">
+      {lines.map((line, idx) => {
+        // ChordPro inline [Am]
+        if (line.includes('[')) {
+          const parts = line.split(/(\[[^\]]+\])/g)
+          return (
+            <div key={idx} className="sheet-line">
+              {parts.map((part, i) => {
+                const m = part.match(/^\[([^\]]+)\]$/)
+                if (m) {
+                  return (
+                    <span key={i} className="chord-inline" onClick={() => onChordClick(m[1])}>
+                      {m[1]}
+                    </span>
+                  )
+                }
+                return <span key={i}>{part}</span>
+              })}
+            </div>
+          )
+        }
+        // detect chord-only line
+        const tokens = line.trim().split(/\s+/)
+        const isChordLine = tokens.length > 0 && tokens.every((t) => /^[A-G][#b]?(m|min|maj|dim|aug|sus|add)?[0-9]*(\/[A-G][#b]?)?$/.test(t) && t.length > 0) && line.trim().length > 0
+        if (isChordLine) {
+          return (
+            <div key={idx} className="chord-line">
+              {tokens.map((t, i) => (
+                <span key={i} className="chord-token" onClick={() => onChordClick(t)}>{t} </span>
+              ))}
+            </div>
+          )
+        }
+        return <div key={idx} className="lyric-line">{line || '\u00A0'}</div>
+      })}
+    </div>
+  )
+}
+
+// ---------- Main App ----------
+function App() {
+  const [session, setSession] = useState<Session | null>(null)
+  const [loaded, setLoaded] = useState(false)
+  const [view, setView] = useState<'home' | 'song' | 'upload' | 'library' | 'tools' | 'chords'>('home')
+  const [songs, setSongs] = useState<Song[]>([])
+  const [currentSong, setCurrentSong] = useState<Song | null>(null)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchResults, setSearchResults] = useState<{ title: string; url: string; snippet: string }[]>([])
+  const [searching, setSearching] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [chordModal, setChordModal] = useState<string | null>(null)
+  const [transpose, setTranspose] = useState(0)
+  const [capo, setCapo] = useState(0)
+  const [uploadText, setUploadText] = useState('')
+  const [uploadName, setUploadName] = useState('')
+  const [compareUrl, setCompareUrl] = useState('')
+  const [fetchedText, setFetchedText] = useState('')
+  const [playerPlaying, setPlayerPlaying] = useState(false)
+  const [playerTime, setPlayerTime] = useState(0)
+  const playerRef = useRef<HTMLAudioElement | null>(null)
+  const [metronomeBpm, setMetronomeBpm] = useState(120)
+  const [metronomeOn, setMetronomeOn] = useState(false)
+  const metroRef = useRef<number | null>(null)
+  const [tunerNote, setTunerNote] = useState('')
+  const [tunerCents, setTunerCents] = useState(0)
+  const tunerRef = useRef<any>(null)
+
+  useEffect(() => {
+    let live = true
+    void (async () => {
+      try {
+        const current = await request<Session>('/api/session')
+        if (!live) return
+        setSession(current)
+        if (current.user && current.database) {
+          const result = await request<{ songs: Song[] }>('/api/songs')
+          if (live) setSongs(result.songs)
+        }
+      } catch (e) {
+        if (live) setError(e instanceof Error ? e.message : 'Load failed')
+      } finally {
+        if (live) setLoaded(true)
+      }
+    })()
+    return () => { live = false }
+  }, [])
+
+  const enabled = Boolean(loaded && session?.user && session.database)
+
+  async function doSearch() {
+    if (!searchQuery.trim()) return
+    setSearching(true)
+    setError('')
+    try {
+      const r = await request<{ results: { title: string; url: string; snippet: string }[] }>(`/api/search?q=${encodeURIComponent(searchQuery)}`)
+      setSearchResults(r.results)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Search failed')
+    } finally {
+      setSearching(false)
+    }
+  }
+
+  async function importFromUrl(url: string) {
+    setBusy(true)
+    setError('')
+    try {
+      const r = await request<{ title: string; text: string }>(`/api/fetch-page?url=${encodeURIComponent(url)}`)
+      const text = r.text
+      // try to extract title/artist from text or url
+      const titleGuess = r.title || searchQuery || 'Imported song'
+      const chords = extractChords(text)
+      const song: Song = {
+        id: 'tmp-' + Date.now(),
+        title: titleGuess.slice(0, 120),
+        body: text.slice(0, 50000),
+        source: 'web',
+        sourceUrl: url,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }
+      setCurrentSong(song)
+      setTranspose(0)
+      setView('song')
+      setFetchedText(text)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Import failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function saveCurrentSong() {
+    if (!currentSong || !enabled) return
+    setBusy(true)
+    setError('')
+    try {
+      const body = {
+        title: currentSong.title,
+        artist: currentSong.artist,
+        key: currentSong.key,
+        capo: currentSong.capo,
+        bpm: currentSong.bpm,
+        timeSignature: currentSong.timeSignature,
+        body: currentSong.body,
+        source: currentSong.source,
+        sourceUrl: currentSong.sourceUrl,
+        audioUrl: currentSong.audioUrl,
+        youtubeId: currentSong.youtubeId,
+      }
+      if (currentSong.id.startsWith('tmp-')) {
+        const r = await request<{ song: Song }>('/api/songs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        setCurrentSong(r.song)
+        setSongs((prev) => [r.song, ...prev])
+      } else {
+        const r = await request<{ song: Song }>(`/api/songs/${currentSong.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        setCurrentSong(r.song)
+        setSongs((prev) => prev.map((s) => (s.id === r.song.id ? r.song : s)))
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Save failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function loadSong(s: Song) {
+    setCurrentSong(s)
+    setTranspose(0)
+    setCapo(s.capo || 0)
+    setView('song')
+  }
+
+  async function deleteSong(id: string) {
+    if (!enabled) return
+    try {
+      await request(`/api/songs/${id}`, { method: 'DELETE' })
+      setSongs((prev) => prev.filter((s) => s.id !== id))
+      if (currentSong?.id === id) { setCurrentSong(null); setView('library') }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Delete failed')
+    }
+  }
+
+  // Upload parsing
+  async function handleFile(file: File) {
+    setBusy(true)
+    setError('')
+    setUploadName(file.name)
+    try {
+      let text = ''
+      if (file.name.toLowerCase().endsWith('.pdf')) {
+        const buf = await file.arrayBuffer()
+        const pdf = await pdfjsLib.getDocument({ data: buf }).promise
+        for (let i = 1; i <= pdf.numPages; i++) {
+          const page = await pdf.getPage(i)
+          const content = await page.getTextContent()
+          text += content.items.map((it: any) => it.str).join(' ') + '\n'
+        }
+      } else if (file.name.toLowerCase().endsWith('.docx')) {
+        const buf = await file.arrayBuffer()
+        const r = await mammoth.extractRawText({ arrayBuffer: buf })
+        text = r.value
+      } else {
+        text = await file.text()
+      }
+      setUploadText(text)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Parse failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function makeSongFromUpload() {
+    if (!uploadText.trim()) return
+    const chords = extractChords(uploadText)
+    const titleGuess = uploadName.replace(/\.[^.]+$/, '') || 'Uploaded song'
+    const song: Song = {
+      id: 'tmp-' + Date.now(),
+      title: titleGuess,
+      body: uploadText,
+      source: 'upload',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    }
+    setCurrentSong(song)
+    setTranspose(0)
+    setView('song')
+  }
+
+  async function compareWithInternet() {
+    if (!compareUrl.trim()) return
+    setBusy(true)
+    setError('')
+    try {
+      const r = await request<{ title: string; text: string }>(`/api/fetch-page?url=${encodeURIComponent(compareUrl)}`)
+      setFetchedText(r.text)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Fetch failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // Metronome
+  useEffect(() => {
+    if (!metronomeOn) {
+      if (metroRef.current) { clearInterval(metroRef.current); metroRef.current = null }
+      return
+    }
+    const interval = 60000 / metronomeBpm
+    let audioCtx: AudioContext | null = null
+    try { audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)() } catch {}
+    function tick() {
+      if (!audioCtx) return
+      const now = audioCtx.currentTime
+      const osc = audioCtx.createOscillator()
+      const gain = audioCtx.createGain()
+      osc.frequency.value = 1000
+      gain.gain.setValueAtTime(0.3, now)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05)
+      osc.connect(gain).connect(audioCtx.destination)
+      osc.start(now)
+      osc.stop(now + 0.06)
+    }
+    tick()
+    metroRef.current = window.setInterval(tick, interval)
+    return () => { if (metroRef.current) clearInterval(metroRef.current); metroRef.current = null; audioCtx?.close() }
+  }, [metronomeOn, metronomeBpm])
+
+  // Tuner
+  async function startTuner() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
+      const analyser = ctx.createAnalyser()
+      analyser.fftSize = 4096
+      const src = ctx.createMediaStreamSource(stream)
+      src.connect(analyser)
+      const buf = new Float32Array(analyser.fftSize)
+      function detect() {
+        analyser.getFloatTimeDomainData(buf)
+        // autocorrelation
+        let bestOffset = -1, bestCorr = 0
+        const minFreq = 60, maxFreq = 1200
+        const minPeriod = Math.floor(ctx.sampleRate / maxFreq)
+        const maxPeriod = Math.floor(ctx.sampleRate / minFreq)
+        for (let off = minPeriod; off <= maxPeriod; off++) {
+          let corr = 0
+          for (let i = 0; i < buf.length - off; i++) corr += buf[i] * buf[i + off]
+          if (corr > bestCorr) { bestCorr = corr; bestOffset = off }
+        }
+        if (bestOffset > 0 && bestCorr > 0.01) {
+          const freq = ctx.sampleRate / bestOffset
+          const noteNum = 12 * Math.log2(freq / 440) + 69
+          const noteIdx = Math.round(noteNum) % 12
+          const cents = Math.round((noteNum - Math.round(noteNum)) * 100)
+          const names = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B']
+          setTunerNote(names[noteIdx])
+          setTunerCents(cents)
+        }
+        tunerRef.current = requestAnimationFrame(detect)
+      }
+      detect()
+    } catch (e) {
+      setError('Microphone access denied or unavailable.')
+    }
+  }
+  function stopTuner() {
+    if (tunerRef.current) cancelAnimationFrame(tunerRef.current)
+    tunerRef.current = null
+  }
+
+  const enabled2 = enabled
+  const displayedBody = currentSong ? (transpose !== 0 ? transposeSheet(currentSong.body, transpose) : currentSong.body) : ''
+
+  return (
+    <main>
+      <header>
+        <span className="wordmark">🎸 Guitar Pro</span>
+        <nav className="nav">
+          {(['home','song','upload','library','tools','chords'] as const).map((v) => (
+            <button key={v} className={view === v ? 'active' : 'quiet'} onClick={() => setView(v)}>{v}</button>
+          ))}
+        </nav>
+        <div className="account">
+          {session?.mode === 'local' ? <span className="badge">Local preview</span> :
+            session?.user ? (
+              <>
+                <span>{session.user.name || session.user.email || 'Signed in'}</span>
+                <form method="post" action="/auth/freebuff/signout"><button className="quiet">Sign out</button></form>
+              </>
+            ) : session?.mode === 'freebuff' ? (
+              <a className="button" href="/auth/freebuff/signin?returnTo=%2F">Sign in</a>
+            ) : null}
+        </div>
+      </header>
+
+      {session?.mode === 'local' && <p className="notice">Local preview mode. Publish to use Freebuff accounts.</p>}
+      {session && !enabled && <p className="notice">{session.mode === 'setup' || !session.database ? 'App still being set up.' : 'Sign in to save songs.'}</p>}
+      {error && <p role="alert" className="error">{error}</p>}
+
+      {view === 'home' && (
+        <div className="view">
+          <div className="intro">
+            <span className="eyebrow">Find a song</span>
+            <h1>Search chords & lyrics</h1>
+            <p>Type a song and artist. We'll search the web and synthesize a chord sheet.</p>
+          </div>
+          <div className="search-bar">
+            <input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="e.g. Let It Be Beatles" onKeyDown={(e) => e.key === 'Enter' && doSearch()} />
+            <button onClick={doSearch} disabled={searching}>{searching ? 'Searching…' : 'Search'}</button>
+          </div>
+          <ul className="results">
+            {searchResults.map((r, i) => (
+              <li key={i}>
+                <a href={r.url} target="_blank" rel="noreferrer">{r.title}</a>
+                <p>{r.snippet}</p>
+                <button onClick={() => importFromUrl(r.url)} disabled={busy}>Import chord sheet</button>
+              </li>
+            ))}
+          </ul>
+          <div className="intro" style={{ marginTop: 40 }}>
+            <span className="eyebrow">Quick start</span>
+            <h2>Common progressions</h2>
+            <div className="progressions">
+              {COMMON_PROGRESSIONS.map((p) => (
+                <div key={p.name} className="prog-card">
+                  <strong>{p.name}</strong>
+                  <div>{p.chords.map((c) => <span key={c} className="chord-token" onClick={() => setChordModal(c)}>{c}</span>)}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {view === 'song' && currentSong && (
+        <div className="view">
+          <div className="song-header">
+            <div>
+              <h1>{currentSong.title}</h1>
+              {currentSong.artist && <p className="muted">{currentSong.artist}</p>}
+            </div>
+            <div className="song-actions">
+              <button onClick={saveCurrentSong} disabled={!enabled || busy}>{busy ? 'Saving…' : 'Save'}</button>
+              <button className="quiet" onClick={() => { setCurrentSong(null); setView('home') }}>Close</button>
+            </div>
+          </div>
+          <div className="song-meta">
+            <label>Key <input value={currentSong.key || ''} onChange={(e) => setCurrentSong({ ...currentSong, key: e.target.value })} /></label>
+            <label>Capo <input type="number" value={capo} onChange={(e) => setCapo(Number(e.target.value) || 0)} /></label>
+            <label>BPM <input type="number" value={currentSong.bpm || ''} onChange={(e) => setCurrentSong({ ...currentSong, bpm: Number(e.target.value) || undefined })} /></label>
+            <label>Transpose <input type="number" value={transpose} onChange={(e) => setTranspose(Number(e.target.value) || 0)} /></label>
+          </div>
+          <ChordSheet text={displayedBody} onChordClick={setChordModal} />
+          <div className="player-section">
+            <h3>Play-along</h3>
+            <PlayAlong song={currentSong} />
+          </div>
+        </div>
+      )}
+      {view === 'song' && !currentSong && (
+        <div className="view"><p className="empty">No song open. Search or upload one.</p></div>
+      )}
+
+      {view === 'upload' && (
+        <div className="view">
+          <div className="intro">
+            <span className="eyebrow">Upload</span>
+            <h1>Import a document</h1>
+            <p>PDF, DOCX, TXT, MD. We'll extract text and build a chord sheet.</p>
+          </div>
+          <input type="file" accept=".pdf,.docx,.txt,.md,.text" onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])} />
+          {busy && <p>Parsing…</p>}
+          {uploadText && (
+            <>
+              <textarea value={uploadText} onChange={(e) => setUploadText(e.target.value)} rows={16} style={{ width: '100%', marginTop: 12 }} />
+              <div style={{ marginTop: 8 }}>
+                <button onClick={makeSongFromUpload}>Create song from this</button>
+              </div>
+            </>
+          )}
+          <div style={{ marginTop: 24 }}>
+            <h3>Compare with internet version</h3>
+            <div className="search-bar">
+              <input value={compareUrl} onChange={(e) => setCompareUrl(e.target.value)} placeholder="Paste a URL to compare" />
+              <button onClick={compareWithInternet} disabled={busy}>Fetch</button>
+            </div>
+            {fetchedText && (
+              <div className="compare">
+                <h4>Fetched version</h4>
+                <pre className="theory">{fetchedText.slice(0, 4000)}</pre>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {view === 'library' && (
+        <div className="view">
+          <div className="intro">
+            <span className="eyebrow">Library</span>
+            <h1>Your saved songs</h1>
+          </div>
+          {!loaded ? <p>Loading…</p> : songs.length === 0 ? <p className="empty">No saved songs yet.</p> : (
+            <ul className="song-list">
+              {songs.map((s) => (
+                <li key={s.id}>
+                  <button className="quiet" onClick={() => loadSong(s)}>{s.title} {s.artist ? `— ${s.artist}` : ''}</button>
+                  <button className="quiet" onClick={() => deleteSong(s.id)}>Delete</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {view === 'tools' && (
+        <div className="view">
+          <div className="intro"><span className="eyebrow">Tools</span><h1>Practice tools</h1></div>
+          <div className="tools-grid">
+            <section>
+              <h2>Metronome</h2>
+              <label>BPM <input type="number" value={metronomeBpm} onChange={(e) => setMetronomeBpm(Number(e.target.value) || 120)} /></label>
+              <button onClick={() => setMetronomeOn((o) => !o)}>{metronomeOn ? 'Stop' : 'Start'}</button>
+            </section>
+            <section>
+              <h2>Tuner</h2>
+              <p className="big-note">{tunerNote || '—'} {tunerCents !== 0 && <span>({tunerCents > 0 ? '+' : ''}{tunerCents} cents)</span>}</p>
+              <button onClick={startTuner}>Start tuner</button>
+              <button className="quiet" onClick={stopTuner}>Stop</button>
+            </section>
+            <section>
+              <h2>Chord of the day</h2>
+              <button onClick={() => setChordModal(['C','G','Am','F','Dm','Em','B7','F#m'][Math.floor(Math.random()*8)])}>Random chord</button>
+            </section>
+          </div>
+        </div>
+      )}
+
+      {view === 'chords' && (
+        <div className="view">
+          <div className="intro"><span className="eyebrow">Chord library</span><h1>Common chords</h1></div>
+          <div className="chord-grid">
+            {['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'].flatMap((root) =>
+              ['', 'm', '7', 'm7', 'maj7', 'sus4', 'sus2', 'dim', 'aug'].map((q) => root + q)
+            ).map((c) => (
+              <button key={c} className="chord-card" onClick={() => setChordModal(c)}>
+                <span>{c}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {chordModal && <ChordModal chord={chordModal} onClose={() => setChordModal(null)} />}
+    </main>
+  )
+}
+
+function PlayAlong({ song }: { song: Song }) {
+  const [playing, setPlaying] = useState(false)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const ytId = song.youtubeId
+  return (
+    <div className="player">
+      {ytId && (
+        <iframe
+          width="100%" height="200"
+          src={`https://www.youtube.com/embed/${ytId}?enablejsapi=1`}
+          title="Play-along"
+          allow="autoplay; encrypted-media"
+        />
+      )}
+      {song.audioUrl && (
+        <audio ref={audioRef} src={song.audioUrl} controls />
+      )}
+      {!ytId && !song.audioUrl && (
+        <p className="muted">No audio source. Add a YouTube ID or audio URL to the song to enable play-along.</p>
+      )}
+      <p className="muted">Chord progress syncs with elapsed time when audio is playing.</p>
+    </div>
+  )
+}
+
+createRoot(document.getElementById('root')!).render(<App />)

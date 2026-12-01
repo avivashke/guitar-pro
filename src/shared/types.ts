@@ -1,0 +1,48 @@
+export type Note = {
+  id: string
+  content: string
+  createdAt: number
+  updatedAt: number
+}
+
+export type ChordVoicing = {
+  frets: (number | 'x')[] // 6 strings low->high, -1 mute? use 'x' for mute, 0 open
+  fingers?: (number | null)[]
+  baseFret?: number
+  barres?: { fret: number; from: number; to: number }[]
+  label?: string
+}
+
+export type Song = {
+  id: string
+  title: string
+  artist?: string
+  key?: string
+  capo?: number
+  bpm?: number
+  timeSignature?: string
+  body: string // chord sheet text (ChordPro or plain)
+  source?: string
+  sourceUrl?: string
+  audioUrl?: string
+  youtubeId?: string
+  createdAt: number
+  updatedAt: number
+  ownerSub?: string
+}
+
+export type ChordInfo = {
+  name: string
+  root: string
+  quality: string
+  notes: string[]
+  intervals: string[]
+  voicings: ChordVoicing[]
+  theory: string
+}
+
+export type Session = {
+  user: { sub: string; name?: string; email?: string } | null
+  mode: 'local' | 'freebuff' | 'setup'
+  database: boolean
+}

@@ -1,0 +1,74 @@
+import type { Song } from '../shared/types'
+
+const schema = [
+  `CREATE TABLE IF NOT EXISTS songs (
+    id TEXT PRIMARY KEY,
+    owner_sub TEXT NOT NULL,
+    title TEXT NOT NULL,
+    artist TEXT,
+    key TEXT,
+    capo INTEGER,
+    bpm INTEGER,
+    time_signature TEXT,
+    body TEXT NOT NULL,
+    source TEXT,
+    source_url TEXT,
+    audio_url TEXT,
+    youtube_id TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS songs_owner_created ON songs(owner_sub, created_at DESC, id DESC)`,
+]
+
+const ready = new WeakMap<D1Database, Promise<void>>()
+export function ensureSchema(db: D1Database): Promise<void> {
+  let pending = ready.get(db)
+  if (!pending) {
+    pending = db
+      .batch(schema.map((sql) => db.prepare(sql)))
+      .then(() => undefined)
+      .catch((error) => {
+        ready.delete(db)
+        throw error
+      })
+    ready.set(db, pending)
+  }
+  return pending
+}
+
+export type SongRow = {
+  id: string
+  owner_sub: string
+  title: string
+  artist: string | null
+  key: string | null
+  capo: number | null
+  bpm: number | null
+  time_signature: string | null
+  body: string
+  source: string | null
+  source_url: string | null
+  audio_url: string | null
+  youtube_id: string | null
+  created_at: number
+  updated_at: number
+}
+
+export const mapSong = (row: SongRow): Song => ({
+  id: row.id,
+  title: row.title,
+  artist: row.artist ?? undefined,
+  key: row.key ?? undefined,
+  capo: row.capo ?? undefined,
+  bpm: row.bpm ?? undefined,
+  timeSignature: row.time_signature ?? undefined,
+  body: row.body,
+  source: row.source ?? undefined,
+  sourceUrl: row.source_url ?? undefined,
+  audioUrl: row.audio_url ?? undefined,
+  youtubeId: row.youtube_id ?? undefined,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+  ownerSub: row.owner_sub,
+})
