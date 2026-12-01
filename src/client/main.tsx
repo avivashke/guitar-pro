@@ -285,15 +285,16 @@ function App() {
     try {
       const r = await request<{ title: string; text: string }>(`/api/fetch-page?url=${encodeURIComponent(url)}`)
       const text = r.text
-      // try to extract title/artist from text or url
       const titleGuess = r.title || searchQuery || 'Imported song'
-      const chords = extractChords(text)
+      // extract YouTube id if present
+      const ytMatch = text.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([A-Za-z0-9_-]{11})/)
       const song: Song = {
         id: 'tmp-' + Date.now(),
         title: titleGuess.slice(0, 120),
         body: text.slice(0, 50000),
         source: 'web',
         sourceUrl: url,
+        youtubeId: ytMatch ? ytMatch[1] : undefined,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       }
