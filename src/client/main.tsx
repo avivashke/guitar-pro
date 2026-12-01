@@ -222,6 +222,7 @@ function App() {
   const [songs, setSongs] = useState<Song[]>([])
   const [currentSong, setCurrentSong] = useState<Song | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const searchInputRef = useRef<HTMLInputElement>(null)
   const [searchResults, setSearchResults] = useState<{ title: string; url: string; snippet: string }[]>([])
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState('')
@@ -266,11 +267,13 @@ function App() {
   const enabled = Boolean(loaded && session?.user && session.database)
 
   async function doSearch() {
-    if (!searchQuery.trim()) return
+    const q = (searchInputRef.current?.value || searchQuery).trim()
+    if (!q) return
+    setSearchQuery(q)
     setSearching(true)
     setError('')
     try {
-      const r = await request<{ results: { title: string; url: string; snippet: string }[] }>(`/api/search?q=${encodeURIComponent(searchQuery)}`)
+      const r = await request<{ results: { title: string; url: string; snippet: string }[] }>(`/api/search?q=${encodeURIComponent(q)}`)
       setSearchResults(r.results)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Search failed')
@@ -528,7 +531,7 @@ function App() {
             <p>Type a song and artist. We'll search the web and synthesize a chord sheet.</p>
           </div>
           <div className="search-bar">
-            <input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="e.g. Let It Be Beatles" onKeyDown={(e) => e.key === 'Enter' && doSearch()} />
+            <input ref={searchInputRef} value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="e.g. Let It Be Beatles" onKeyDown={(e) => e.key === 'Enter' && doSearch()} />
             <button onClick={doSearch} disabled={searching}>{searching ? 'Searching…' : 'Search'}</button>
           </div>
           <ul className="results">
