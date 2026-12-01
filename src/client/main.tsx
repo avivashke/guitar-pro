@@ -4,7 +4,7 @@ import * as pdfjsLib from 'pdfjs-dist'
 import mammoth from 'mammoth'
 import {
   parseChord, chordNotes, chordIntervals, chordTheory, generateVoicings,
-  extractChords, transposeChord, transposeSheet, COMMON_PROGRESSIONS,
+  extractChords, chordSequence, transposeChord, transposeSheet, COMMON_PROGRESSIONS,
   ChordVoicing,
 } from './chords'
 import type { Song, Session } from '../shared/types'
@@ -688,26 +688,81 @@ function App() {
 }
 
 function PlayAlong({ song }: { song: Song }) {
+  const chords = chordSequence(song.body || '')
+  const bpm = song.bpm && song.bpm > 0 ? song.bpm : 120
   const [playing, setPlaying] = useState(false)
-  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const [index, setIndex] = useState(0)
+  const timerRef = useRef<number | null>(null)
+  const audioCtxRef = useRef<AudioContext | null>(null)
   const ytId = song.youtubeId
+  const intervalMs = (60000 / bpm) * 2 // two beats per chord
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) window.clearInterval(timerRef.current)
+      audioCtxRef.current?.close()
+    }
+  }, [])
+
+  function start() {
+    setPlaying(true)
+    setIndex(0)
+    if (timerRef.current) window.clearInterval(timerRef.current)
+    // simple click track
+    try {
+      const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
+      audioCtxRef.current = ctx
+    } catch {}
+    timerRef.current = window.setInterval(() => {
+      setIndex((i) => (chords.length ? (i + 1) % chords.length : 0))
+      // click
+      const ctx = audioCtxRef.current
+      if (ctx) {
+        const now = ctx.currentTime
+        const osc = ctx.createOscillator()
+        const gain = ctx.createGain()
+        osc.frequency.value = 880
+        gain.gain.setValueAtTime(0.15, now)
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05)
+        osc.connect(gain).connect(ctx.destination)
+        osc.start(now)
+        osc.stop(now + 0.06)
+      }
+    }, intervalMs)
+  }
+  function stop() {
+    setPlaying(false)
+    if (timerRef.current) { window.clearInterval(timerRef.current); timerRef.current = null }
+    audioCtxRef.current?.close(); audioCtxRef.current = null
+  }
+
+  if (chords.length === 0) {
+    return (
+      <div className="player">
+        {ytId && <iframe width="100%" height="200" src={`https://www.youtube.com/embed/${ytId}`} title="Play-along" allow="autoplay; encrypted-media" />}
+        {song.audioUrl && <audio src={song.audioUrl} controls />}
+        {!ytId && !song.audioUrl && <p className="muted">No audio source and no chords to sync.</p>}
+      </div>
+    )
+  }
+
   return (
     <div className="player">
-      {ytId && (
-        <iframe
-          width="100%" height="200"
-          src={`https://www.youtube.com/embed/${ytId}?enablejsapi=1`}
-          title="Play-along"
-          allow="autoplay; encrypted-media"
-        />
-      )}
-      {song.audioUrl && (
-        <audio ref={audioRef} src={song.audioUrl} controls />
-      )}
-      {!ytId && !song.audioUrl && (
-        <p className="muted">No audio source. Add a YouTube ID or audio URL to the song to enable play-along.</p>
-      )}
-      <p className="muted">Chord progress syncs with elapsed time when audio is playing.</p>
+      {ytId && <iframe width="100%" height="200" src={`https://www.youtube.com/embed/${ytId}`} title="Play-along" allow="autoplay; encrypted-media" />}
+      {song.audioUrl && <audio src={song.audioUrl} controls />}
+      <div className="playalong-controls">
+        <button onClick={playing ? stop : start}>{playing ? 'Stop' : 'Play chord timeline'}</button>
+        <span className="muted">BPM {bpm} · {chords.length} chords</span>
+      </div>
+      <div className="playalong-current">
+        <span className="big-chord">{chords[index]}</span>
+      </div>
+      <div className="playalong-timeline">
+        {chords.map((c, i) => (
+          <span key={i} className={i === index ? 'tl-chord active' : 'tl-chord'}>{c}</span>
+        ))}
+      </div>
+      <p className="muted">Chords advance every {(intervalMs/1000).toFixed(1)}s. Click a chord in the sheet for fingering.</p>
     </div>
   )
 }

@@ -341,6 +341,34 @@ function scaleForChord(root: string, qualityKey: string): string {
 }
 
 // ChordPro-ish parsing helpers
+const CHORD_TOKEN_RE = /^[A-G][#b]?(m|min|maj|dim|aug|sus|add)?[0-9]*(\/[A-G][#b]?)?$/
+
+export function isChordToken(t: string): boolean {
+  return CHORD_TOKEN_RE.test(t.trim()) && t.trim().length > 0
+}
+
+export function chordSequence(text: string): string[] {
+  const seq: string[] = []
+  const normalized = text.replace(/\[ch\]([^\]]+)\[\/ch\]/gi, '[$1]')
+  for (const line of normalized.split('\n')) {
+    const bracketMatches = [...line.matchAll(/\[([^\]]+)\]/g)]
+    if (bracketMatches.length > 0) {
+      bracketMatches.forEach((m) => {
+        const c = m[1].trim()
+        if (isChordToken(c)) seq.push(c)
+      })
+      continue
+    }
+    const tokens = line.trim().split(/\s+/).filter(Boolean)
+    if (tokens.length > 0 && tokens.every((t) => isChordToken(t))) {
+      tokens.forEach((t) => seq.push(t))
+    }
+  }
+  const out: string[] = []
+  for (const c of seq) if (out.length === 0 || out[out.length - 1] !== c) out.push(c)
+  return out
+}
+
 export function extractChords(text: string): string[] {
   const set = new Set<string>()
   // bracketed
