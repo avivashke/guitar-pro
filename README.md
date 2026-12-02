@@ -43,8 +43,15 @@ chord for its diagram and theory, and run the play-along.
 | Auth | none configured → guest mode (per-browser library) |
 
 This is the deployment in the owner's own Cloudflare account. A Freebuff
-`*.freebuff.site` deployment is a separate, older **preview** of the client and
-is **not** the live site; do not treat its URL as production.
+`*.freebuff.site` deployment is a separate **preview** of the client and is
+**not** the live site; do not treat its URL as production. Both are refreshed
+with the latest build, but only the `workers.dev` URL is the product.
+
+Every push to `main` deploys automatically through
+`.github/workflows/deploy-cloudflare.yml` (typecheck → tests → build → D1
+migrations → `wrangler deploy` → live health check). It needs the repository
+secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; see
+[docs/deploy.md](docs/deploy.md#7-automatic-deploy-on-push-github-actions).
 
 Smoke checks against production:
 

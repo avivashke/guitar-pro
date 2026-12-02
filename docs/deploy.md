@@ -151,16 +151,33 @@ In the Cloudflare dashboard: **Workers & Pages → guitar-pro → Settings → D
 
 Then set `APP_ORIGIN` to the custom domain and re-deploy.
 
-## 7. Deploy from GitHub Actions
+## 7. Automatic deploy on push (GitHub Actions)
 
-`.github/workflows/deploy-cloudflare.yml` is a manual workflow
-(`workflow_dispatch`). Before running it:
+`.github/workflows/deploy-cloudflare.yml` runs on **every push to `main`** (and can
+still be started by hand from the Actions tab). It installs dependencies, runs
+`typecheck` and the tests, builds, applies D1 migrations, deploys the Worker and
+then checks `https://guitar-pro.avivashke95.workers.dev/api/health`. A failing
+check stops the run before it reports success.
 
-1. Add repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
-2. Put the real `database_id` in `wrangler.deploy.jsonc`.
-3. Actions tab → **Deploy to Cloudflare** → **Run workflow**.
+Add these two repository secrets once (Settings → Secrets and variables →
+Actions → New repository secret):
 
-The workflow builds, applies migrations, then deploys.
+| Secret | Value |
+| --- | --- |
+| `CLOUDFLARE_API_TOKEN` | API token with **Workers Scripts: Edit** and **D1: Edit** |
+| `CLOUDFLARE_ACCOUNT_ID` | `336d17d353652ba6ddab4320d52b35dc` |
+
+Create the token at Cloudflare dashboard → My Profile → API Tokens → *Create
+Token* → template “Edit Cloudflare Workers”, then add **D1: Edit**. The token is
+only ever stored as a GitHub secret; it never belongs in the repository or in
+chat.
+
+Until those secrets exist the workflow fails immediately with
+`Missing repository secret(s): …` — nothing is deployed, so a push cannot break
+the live site silently.
+
+`wrangler.deploy.jsonc` already carries the real `database_id`, so no other setup
+is needed.
 
 ## Layout reference
 

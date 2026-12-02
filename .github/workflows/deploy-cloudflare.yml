@@ -1,12 +1,22 @@
 name: Deploy to Cloudflare
 
-# Manual trigger only: set the repository secrets first, then run this workflow.
-# Required secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID.
-# Before the first run, replace database_id in wrangler.deploy.jsonc with the id
-# printed by `wrangler d1 create guitar-pro`.
+# Every push to main builds, checks and deploys the Worker to the owner's
+# Cloudflare account. It can also be run by hand from the Actions tab.
+#
+# Required repository secrets (Settings -> Secrets and variables -> Actions):
+#   CLOUDFLARE_API_TOKEN   API token with "Workers Scripts: Edit" and "D1: Edit"
+#   CLOUDFLARE_ACCOUNT_ID  336d17d353652ba6ddab4320d52b35dc
+# Without them the workflow stops early with a clear message instead of a
+# confusing wrangler error.
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: true
 
 jobs:
   deploy:
@@ -19,7 +29,26 @@ jobs:
           bun-version: latest
 
       - name: Install dependencies
-        run: bun install
+        run: bun install --frozen-lockfile
+
+      - name: Check Cloudflare credentials
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          missing=""
+          [ -z "$CF_API_TOKEN" ] && missing="$missing CLOUDFLARE_API_TOKEN"
+          [ -z "$CF_ACCOUNT_ID" ] && missing="$missing CLOUDFLARE_ACCOUNT_ID"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secret(s):$missing. Add them in Settings -> Secrets and variables -> Actions, then re-run this workflow."
+            exit 1
+          fi
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Tests
+        run: bun test
 
       - name: Build
         run: bun run build
@@ -29,11 +58,37 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: '4.160.1'
           command: d1 migrations apply DB --remote --config wrangler.deploy.jsonc
 
       - name: Deploy Worker
+        id: deploy
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: '4.160.1'
           command: deploy --config wrangler.deploy.jsonc
+
+      - name: Check the live site
+        run: |
+          url="https://guitar-pro.avivashke95.workers.dev"
+          for attempt in 1 2 3 4 5; do
+            if curl -fsS "$url/api/health" | grep -q '"ok":true'; then
+              echo "Healthy after $attempt attempt(s): $url"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::$url did not answer /api/health after deploying."
+          exit 1
+
+      - name: Summary
+        run: |
+          {
+            echo "### Deployed"
+            echo ""
+            echo "- Site: https://guitar-pro.avivashke95.workers.dev"
+            echo "- Commit: \`${{ github.sha }}\`"
+            echo "- Worker: \`guitar-pro\` (D1 binding \`DB\`)"
+          } >> "$GITHUB_STEP_SUMMARY"
