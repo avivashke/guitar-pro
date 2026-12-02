@@ -67,6 +67,11 @@ export function ensureSchema(db: D1Database): Promise<void> {
         } catch (e) {
           // Column may already exist - ignore
         }
+        try {
+          await db.prepare('ALTER TABLE songs ADD COLUMN lyrics TEXT').run()
+        } catch (e) {
+          // Column may already exist - ignore
+        }
       })
       .catch((error) => {
         ready.delete(db)
