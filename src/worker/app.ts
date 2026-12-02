@@ -306,6 +306,123 @@ export function createApp(
     return c.json({ song }, 201)
   })
 
+  // Multipart document upload endpoint
+  app.post('/api/upload', async (c) => {
+    const user = await identify(c)
+    if (!user) return c.json({ error: 'Sign in required.' }, 401)
+    if (!c.env.DB) return c.json({ error: 'This app is still being set up.' }, 503)
+    await ensureSchema(c.env.DB)
+    c.set('user', user)
+    c.set('db', c.env.DB)
+
+    // Origin check for mutations
+    const origin = appOrigin(c.req.raw, c.env)
+    if (!isSameOriginRequest(c.req.raw, origin))
+      return c.json({ error: 'Cross-origin request refused.' }, 403)
+
+    try {
+      const body = await c.req.parseBody()
+      const file = body.file as File | undefined
+      if (!file || !(file instanceof File))
+        return c.json({ error: 'No file provided.' }, 400)
+
+      const name = file.name.toLowerCase()
+      let text = ''
+
+      if (name.endsWith('.txt') || name.endsWith('.md') || name.endsWith('.chordpro') || name.endsWith('.cho') || name.endsWith('.crd') || name.endsWith('.pro')) {
+        text = await file.text()
+      } else if (name.endsWith('.html') || name.endsWith('.htm')) {
+        const html = await file.text()
+        text = html
+          .replace(/<script[\s\S]*?<\/script>/gi, '')
+          .replace(/<style[\s\S]*?<\/style>/gi, '')
+          .replace(/<[^>]+>/g, '\n')
+          .replace(/&nbsp;/g, ' ')
+          .replace(/&amp;/g, '&')
+          .replace(/&lt;/g, '<')
+          .replace(/&gt;/g, '>')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim()
+      } else if (name.endsWith('.pdf')) {
+        return c.json({ error: 'PDF parsing requires client-side processing. Please use the upload page in the browser.' }, 400)
+      } else if (name.endsWith('.docx')) {
+        return c.json({ error: 'DOCX parsing requires client-side processing. Please use the upload page in the browser.' }, 400)
+      } else {
+        // Try reading as text
+        try {
+          text = await file.text()
+        } catch {
+          return c.json({ error: 'Unsupported file format.' }, 400)
+        }
+      }
+
+      if (!text.trim())
+        return c.json({ error: 'File is empty or could not be read.' }, 400)
+
+      // Normalize: trim and limit size
+      text = text.trim().slice(0, 200000)
+
+      // Derive title from filename or first non-chord line
+      const fromFile = file.name
+        .replace(/\.[^.]+$/, '')
+        .replace(/[_-]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim() || 'Uploaded song'
+      const firstLine = text
+        .split('\n')
+        .map((l) => l.trim())
+        .find((l) => l && !l.includes('['))
+      const looksLikeTitle =
+        firstLine &&
+        firstLine.length <= 70 &&
+        !/^\[/.test(firstLine) &&
+        !/^[|\d\s]+$/.test(firstLine)
+      const title = (looksLikeTitle ? firstLine : fromFile).slice(0, 200)
+
+      const now = Date.now()
+      const song = {
+        id: crypto.randomUUID(),
+        ownerSub: c.get('user').sub,
+        title,
+        body: text,
+        source: 'upload',
+        createdAt: now,
+        updatedAt: now,
+      }
+
+      await c
+        .get('db')
+        .prepare(
+          `INSERT INTO songs (id, owner_sub, title, artist, key, capo, bpm, time_signature, body, lyrics, source, source_url, audio_url, youtube_id, folder_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          song.id,
+          song.ownerSub,
+          song.title,
+          null,
+          null,
+          null,
+          null,
+          null,
+          song.body,
+          null,
+          song.source,
+          null,
+          null,
+          null,
+          null,
+          now,
+          now,
+        )
+        .run()
+
+      return c.json({ song }, 201)
+    } catch (e) {
+      return c.json({ error: `Upload failed: ${String(e)}` }, 500)
+    }
+  })
+
   app.get('/api/songs/:id', async (c) => {
     const row = await c
       .get('db')
