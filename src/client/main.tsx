@@ -86,12 +86,19 @@ function ChordDiagram({ voicing, name }: { voicing: ChordVoicing; name: string }
     >
       <title>{`${name}${startFret > 1 ? ` · fret ${startFret}` : ''}`}</title>
       <rect x={0.5} y={0.5} width={w - 1} height={h - 1} rx={14} fill="#f7f4ec" stroke="#e4ddcd" />
-      {/* nut for open position, otherwise the starting fret */}
-      {startFret === 1 ? (
+      {/* nut for open position */}
+      {startFret === 1 && (
         <rect x={left - 1} y={top - 5} width={boardW + 2} height={5} rx={2} fill="#2b332d" />
-      ) : (
-        <text x={left - 9} y={top + fretSpacing / 2 + 3.5} fontSize={10} textAnchor="end" fill="#7c776c">{startFret}fr</text>
       )}
+      {/* the fret the position starts on, on the left margin of the first row */}
+      <text
+        x={left - 9}
+        y={top + fretSpacing / 2 + 3.5}
+        fontSize={10}
+        fontWeight={600}
+        textAnchor="end"
+        fill={startFret === 1 ? '#7c776c' : '#4f4a3f'}
+      >{startFret}fr</text>
       {/* frets */}
       {Array.from({ length: numFrets + 1 }).map((_, i) => (
         <line
