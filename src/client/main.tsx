@@ -303,6 +303,30 @@ function ChordModal({ chord, onClose, lyrics }: LyricModalProps) {
   )
 }
 
+// ---------- Hover tooltip chord ----------
+function HoverChord({ chord, onChordClick, className }: { chord: string; onChordClick: (c: string) => void; className: string }) {
+  const [hovered, setHovered] = useState(false)
+  const voicings = generateVoicings(chord, 1)
+  const v = voicings[0]
+  return (
+    <span
+      className={className}
+      onClick={() => onChordClick(chord)}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      style={{ position: 'relative', display: 'inline-block' }}
+    >
+      {chord}
+      {hovered && v && (
+        <span className="chord-hover-tooltip" role="tooltip">
+          <ChordDiagram voicing={v} name={chord} />
+          <span className="chord-hover-name">{chord}</span>
+        </span>
+      )}
+    </span>
+  )
+}
+
 // ---------- Chord sheet renderer ----------
 function ChordSheet({ text, onChordClick }: { text: string; onChordClick: (c: string) => void }) {
   // Render lines; detect chord lines vs lyric lines.
@@ -320,9 +344,7 @@ function ChordSheet({ text, onChordClick }: { text: string; onChordClick: (c: st
               <div key={idx} className="sheet-line sheet-bars">
                 {segments.map((segment, i) =>
                   segment.chord ? (
-                    <span key={i} className="chord-inline" onClick={() => onChordClick(segment.chord!)}>
-                      {segment.chord}
-                    </span>
+                    <HoverChord chord={segment.chord!} onChordClick={onChordClick} className="chord-inline" />
                   ) : (
                     <span key={i}>{segment.text}</span>
                   ),
@@ -346,9 +368,7 @@ function ChordSheet({ text, onChordClick }: { text: string; onChordClick: (c: st
                 return (
                   <span key={i} className="seg">
                     {chord && (
-                      <span className="seg-chord" onClick={() => onChordClick(chord)}>
-                        {chord}
-                      </span>
+                      <HoverChord chord={chord} onChordClick={onChordClick} className="seg-chord" />
                     )}
                     <span className="seg-text">{segment.text}</span>
                   </span>
@@ -367,7 +387,7 @@ function ChordSheet({ text, onChordClick }: { text: string; onChordClick: (c: st
           return (
             <div key={idx} className="chord-line">
               {tokens.map((t, i) => (
-                <span key={i} className="chord-token" onClick={() => onChordClick(t)}>{t} </span>
+                <HoverChord chord={t} onChordClick={onChordClick} className="chord-token" />
               ))}
             </div>
           )
@@ -818,7 +838,7 @@ function App() {
               {COMMON_PROGRESSIONS.map((p) => (
                 <div key={p.name} className="prog-card">
                   <strong>{p.name}</strong>
-                  <div>{p.chords.map((c) => <span key={c} className="chord-token" onClick={() => setChordModal(c)}>{c}</span>)}</div>
+                  <div>{p.chords.map((c) => <HoverChord key={c} chord={c} onChordClick={setChordModal} className="chord-token" />)}</div>
                 </div>
               ))}
             </div>
