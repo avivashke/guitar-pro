@@ -89,6 +89,8 @@ button.active { background: #4a7a5a; }
 .seg-chord { position: absolute; left: 0; top: -1.15em; white-space: nowrap; color: #d4a574; font-weight: 600; cursor: pointer; }
 .seg-chord:hover { text-decoration: underline; }
 .sheet-bars { line-height: 1.9; }
+.drop-zone { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; padding: 14px 16px; border: 1px dashed #3a403a; border-radius: 12px; background: #101410; }
+.drop-zone:focus-within { border-color: #d4a574; }
 .upload-preview { margin-top: 12px; padding: 14px 16px; background: #12160f; border: 1px solid #2a2f2a; border-radius: 12px; }
 .sheet-section { margin: 16px 0 4px; font-size: 11px; letter-spacing: 0.09em; text-transform: uppercase; color: #9ab89a; font-weight: 700; }
 .raw-text { margin-top: 16px; }

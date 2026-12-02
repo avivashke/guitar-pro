@@ -5,7 +5,10 @@ import {
   hasLyricText,
   isChordLine,
   isSectionLabel,
+  FILE_ACCEPT,
+  hasReadableText,
   isChordToken,
+  isImageFile,
   isSupportedFile,
   mergePages,
   normalizeChordSheet,
@@ -13,6 +16,10 @@ import {
   pdfItemsToText,
   snapToWordStart,
   unsupportedFileMessage,
+  cleanOcrText,
+  composeOcrLines,
+  ocrLinesToPdfItems,
+  repairChordToken,
 } from '../src/client/import'
 
 test('a chord line is folded into the lyric line under it', () => {
@@ -102,16 +109,122 @@ test('a chord column inside a word moves back to the word start', () => {
 })
 
 test('only formats the parser understands are offered', () => {
-  for (const name of ['a.pdf', 'a.docx', 'a.txt', 'a.md', 'a.html', 'a.chordpro']) {
+  for (const name of [
+    'a.pdf',
+    'a.docx',
+    'a.txt',
+    'a.md',
+    'a.html',
+    'a.chordpro',
+    'scan.png',
+    'photo.jpg',
+    'photo.jpeg',
+    'shot.webp',
+  ]) {
     expect(isSupportedFile(name)).toBe(true)
   }
-  for (const name of ['a.doc', 'a.rtf', 'a.png', 'a.xlsx']) {
+  for (const name of ['a.doc', 'a.rtf', 'a.xlsx', 'a.gif', 'a.heic']) {
     expect(isSupportedFile(name)).toBe(false)
   }
   expect(fileExtension('Song.Final.PDF')).toBe('pdf')
+  expect(isImageFile('Chord Sheet.JPG')).toBe(true)
+  expect(isImageFile('sheet.pdf')).toBe(false)
+  expect(FILE_ACCEPT).toContain('.png')
   expect(unsupportedFileMessage('old.doc')).toContain('.docx')
-  expect(unsupportedFileMessage('scan.png')).toContain('אינו נתמך')
-  expect(unsupportedFileMessage('scan.png')).toContain('png')
+  expect(unsupportedFileMessage('scan.heic')).toContain('אינו נתמך')
+  expect(unsupportedFileMessage('scan.heic')).toContain('PNG')
+})
+
+test('a page only counts as text when it carries real words', () => {
+  expect(hasReadableText('[C]Mama [G]take this badge')).toBe(true)
+  expect(hasReadableText('')).toBe(false)
+  expect(hasReadableText('  \n 7 \n')).toBe(false)
+  expect(hasReadableText('\n— 3 —\n')).toBe(false)
+})
+
+test('OCR lines become pdf items with a shared baseline', () => {
+  const items = ocrLinesToPdfItems([
+    {
+      bbox: { x0: 40, y0: 100, x1: 260, y1: 130 },
+      words: [
+        { text: 'G', bbox: { x0: 40, y0: 100, x1: 60, y1: 130 }, confidence: 92 },
+        { text: 'D', bbox: { x0: 240, y0: 102, x1: 260, y1: 132 }, confidence: 88 },
+      ],
+    },
+    {
+      bbox: { x0: 40, y0: 150, x1: 320, y1: 180 },
+      words: [
+        { text: 'Mama', bbox: { x0: 40, y0: 150, x1: 120, y1: 180 }, confidence: 90 },
+        { text: 'take', bbox: { x0: 200, y0: 150, x1: 260, y1: 180 }, confidence: 90 },
+      ],
+    },
+  ])
+  expect(items).toHaveLength(4)
+  // Same line, same y, so the normaliser groups them exactly.
+  expect(items[0]!.transform![5]).toBe(items[1]!.transform![5])
+  const text = pdfItemsToText(items)
+  expect(normalizeChordSheet(text)).toBe('[G]Mama [D]take')
+})
+
+test('OCR misreadings of chord symbols are repaired, lyrics are not', () => {
+  // A digit 7 is the classic OCR casualty in a chord symbol.
+  expect(repairChordToken('Amy')).toBe('Am7')
+  expect(repairChordToken('Gy')).toBe('G7')
+  expect(repairChordToken('Cmajy,')).toBe('Cmaj7')
+  expect(repairChordToken('Cmaj;')).toBe('Cmaj')
+  expect(repairChordToken('F#mybs')).toBe('F#m7b5')
+  expect(repairChordToken('Bb7]')).toBe('Bb7')
+  // One wrong letter is enough for the symbol to be lost.
+  expect(repairChordToken('Bbmgj7')).toBe('Bbmaj7')
+  expect(repairChordToken('Amz')).toBe('Am7')
+  expect(repairChordToken('gy')).toBe('G7')
+  // ... but a word is never turned into a chord.
+  expect(repairChordToken('Green')).toBe('Green')
+  expect(repairChordToken('David')).toBe('David')
+  // Words that happen to start with a letter are left alone.
+  expect(repairChordToken('yoy')).toBe('yoy')
+  expect(repairChordToken('feel')).toBe('feel')
+  expect(repairChordToken('Hey')).toBe('Hey')
+  expect(normalizeChordSheet('Amy   Dy\nThere is no greater love')).toBe(
+    '[Am7]There [D7]is no greater love',
+  )
+})
+
+test('OCR word noise is cleaned in lyrics but not on chord rows', () => {
+  expect(cleanOcrText('Than what | feel for you')).toBe('Than what I feel for you')
+  expect(cleanOcrText('And I wi]] always be the same')).toBe('And I will always be the same')
+  expect(cleanOcrText('There is no 8reater love')).toBe('There is no greater love')
+  expect(cleanOcrText('| 1 |')).toBe('| 1 |')
+})
+
+test('an OCR chord row is placed above the lyric word it was printed over', () => {
+  const box = (x0: number, x1: number, y0: number, y1: number) => ({ x0, y0, x1, y1 })
+  const words = (pairs: [string, number][], y: number) => ({
+    bbox: box(pairs[0]![1], pairs[pairs.length - 1]![1] + 40, y, y + 30),
+    words: pairs.map(([text, x]) => ({ text, confidence: 80, bbox: box(x, x + 40, y, y + 30) })),
+  })
+  const items = composeOcrLines([
+    words([['Am7', 100], ['D7', 420]], 100),
+    words([['There', 100], ['is', 200], ['no', 260], ['greater', 420], ['love', 520]], 150),
+  ])
+  // One item per line, the chord row padded to the lyric column.
+  expect(items).toHaveLength(2)
+  expect(items[0]!.str).toBe('Am7' + ' '.repeat(9) + 'D7')
+  expect(items[1]!.str).toBe('There is no greater love')
+  expect(normalizeChordSheet(pdfItemsToText(items))).toBe('[Am7]There is no [D7]greater love')
+})
+
+test('low-confidence OCR noise is dropped', () => {
+  const items = ocrLinesToPdfItems([
+    {
+      bbox: { x0: 0, y0: 10, x1: 100, y1: 20 },
+      words: [
+        { text: 'Am', bbox: { x0: 0, y0: 10, x1: 20, y1: 20 }, confidence: 91 },
+        { text: '~', bbox: { x0: 30, y0: 10, x1: 34, y1: 20 }, confidence: 5 },
+      ],
+    },
+  ])
+  expect(items.map((item) => item.str)).toEqual(['Am'])
 })
 
 test('dot leaders and slash repeats are read as chord lines', () => {

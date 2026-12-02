@@ -31,12 +31,19 @@ text, so a chord can never land in the middle of a word (a chord column that fal
 inside a word is snapped back to the start of that word). The upload preview uses
 the same component, so both views render identically.
 
-No OCR: a scanned PDF that contains only page images has no text layer to read.
-A PDF, DOC, DOCX or image exported from a chord-site page works because the text
-is really there.
+Documents without a text layer are read with **OCR in the browser**
+(`src/client/ocr.ts`). A photo or screenshot of a chord sheet (PNG/JPG/WEBP), and a
+PDF whose pages are only images, are rendered to a canvas, straightened (the skew
+angle is measured from the ink rows), upscaled, greyscaled, contrast-stretched and
+binarised, and then recognised by tesseract.js — loaded lazily, so a normal text
+PDF or TXT never downloads the engine. The recognised words are composed into the
+same line/column shape pdf.js yields, so chord detection, chord repair (a `7` read
+as `y`, `Bbmgj7` for `Bbmaj7`), row recovery and syllable anchoring all run
+unchanged. OCR needs a network connection for the recognition engine and English
+traineddata (both fetched on first use).
 
 Supported uploads are exactly what the file picker offers: PDF, DOCX, TXT, MD,
-HTML and ChordPro (`.chordpro`, `.cho`, `.crd`, `.pro`). Any other file shows a
+HTML, ChordPro, PNG, JPG/JPEG and WEBP (`.chordpro`, `.cho`, `.crd`, `.pro`). Any other file shows a
 Hebrew message instead of a broken sheet, and legacy `.doc` asks for a `.docx`
 save.
 

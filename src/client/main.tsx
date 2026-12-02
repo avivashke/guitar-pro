@@ -25,6 +25,9 @@ import {
   hasLyricText,
   htmlToText,
   isSupportedFile,
+  isImageFile,
+  hasReadableText,
+  cleanOcrText,
   unsupportedFileMessage,
   mergePages,
   FILE_ACCEPT,
@@ -372,6 +375,7 @@ function App() {
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState('')
   const [chordModal, setChordModal] = useState<string | null>(null)
   const [jazzQuery, setJazzQuery] = useState('')
   const [jazzCategory, setJazzCategory] = useState<JazzCategory | 'all'>('all')
@@ -536,10 +540,12 @@ function App() {
     }
   }
 
-  // Upload parsing
+  // Upload parsing: text files are read directly, PDFs use their text layer, and a
+  // photo/scanned page goes through OCR — all ending in the same chord-sheet text.
   async function handleFile(file: File) {
     setBusy(true)
     setError('')
+    setProgress('')
     setUploadName(file.name)
     try {
       let text = ''
@@ -550,14 +556,34 @@ function App() {
         setError(unsupportedFileMessage(file.name))
         return
       }
-      if (name.endsWith('.pdf')) {
+      if (isImageFile(file.name)) {
+        const { ocrImageFile } = await import('./ocr')
+        const items = await ocrImageFile(file, (label, ratio) => {
+          setProgress(`Scanning the image — ${label} ${Math.round(ratio * 100)}%`)
+        })
+        text = cleanOcrText(pdfItemsToText(items))
+      } else if (name.endsWith('.pdf')) {
         const buf = await file.arrayBuffer()
         const pdf = await pdfjsLib.getDocument({ data: buf }).promise
         const pages: string[] = []
         for (let i = 1; i <= pdf.numPages; i++) {
           const page = await pdf.getPage(i)
           const content = await page.getTextContent()
-          pages.push(pdfItemsToText(content.items as any))
+          const pageText = pdfItemsToText(content.items as any)
+          if (hasReadableText(pageText)) {
+            pages.push(pageText)
+            continue
+          }
+          // No text layer on this page: draw it and read the ink instead.
+          const { renderPdfPageToCanvas, ocrCanvas } = await import('./ocr')
+          setProgress(`Scanned page ${i}/${pdf.numPages} — preparing`)
+          const canvas = await renderPdfPageToCanvas(page, 2)
+          const items = await ocrCanvas(canvas, (label, ratio) => {
+            setProgress(
+              `Scanned page ${i}/${pdf.numPages} — ${label} ${Math.round(ratio * 100)}%`,
+            )
+          })
+          pages.push(cleanOcrText(pdfItemsToText(items)))
         }
         // Headers and footers repeat on every page; they are not lyrics.
         text = mergePages(pages)
@@ -576,10 +602,12 @@ function App() {
     } catch (e) {
       setError(
         'קריאת הקובץ נכשלה. נסו קובץ אחר, או העתיקו את הטקסט ידנית.' +
+          ' בתמונה או בסריקה נדרש חיבור לאינטרנט (מנוע ה־OCR נטען מהרשת).' +
           (e instanceof Error ? ' (' + e.message + ')' : ''),
       )
     } finally {
       setBusy(false)
+      setProgress('')
     }
   }
 
@@ -809,20 +837,35 @@ function App() {
             <span className="eyebrow">Upload</span>
             <h1>Import a document</h1>
             <p>
-              PDF, DOCX, TXT, MD, HTML, ChordPro. We rebuild the layout, convert “chord
-              above the lyric” into chords anchored to their syllable and clean page
-              noise, so every chord in the result is clickable.
+              PDF, DOCX, TXT, MD, HTML, ChordPro — or a photo/screenshot of a chord
+              sheet (PNG, JPG, WEBP), including a scanned PDF with no text layer. We
+              rebuild the layout, convert “chord above the lyric” into chords anchored
+              to their syllable and clean page noise, so every chord is clickable.
             </p>
           </div>
-          <input
-            type="file"
-            accept={FILE_ACCEPT}
-            onChange={(e) => {
-              const file = e.target.files?.[0]
+          <div
+            className="drop-zone"
+            onDragOver={(e) => {
+              e.preventDefault()
+              e.dataTransfer.dropEffect = 'copy'
+            }}
+            onDrop={(e) => {
+              e.preventDefault()
+              const file = e.dataTransfer.files?.[0]
               if (file) void handleFile(file)
             }}
-          />
-          {busy && <p>Parsing…</p>}
+          >
+            <input
+              type="file"
+              accept={FILE_ACCEPT}
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (file) void handleFile(file)
+              }}
+            />
+            <span className="muted">…or drop a file or a photo of a chord sheet here.</span>
+          </div>
+          {busy && <p>{progress || 'Parsing…'}</p>}
           {uploadText && (
             <>
               <p className="muted">

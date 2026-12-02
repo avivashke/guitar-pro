@@ -59,6 +59,46 @@ export function isChordToken(raw: string): boolean {
   return CANONICAL.test(symbol)
 }
 
+/**
+ * Undo the mistakes OCR makes on chord symbols: `7` read as `y`, `b5` as `bs`,
+ * `B` as `8`, stray brackets around a symbol. Only tokens that start with a note
+ * name are touched, so a lyric word is never turned into a chord.
+ */
+export function repairChordToken(raw: string): string {
+  const original = normalizeChordSymbol(raw)
+  if (isChordToken(original)) return original
+  if (raw.length > 9) return original
+  let candidate = raw
+    .trim()
+    .replace(/^[|()[\]{}]+/, '')
+    .replace(/[|()[\]{};:,'`]+$/, '')
+  // OCR sometimes loses the capital of a one- or two-letter chord ("gy").
+  if (/^[a-g]/.test(candidate) && candidate.length <= 4) {
+    candidate = candidate.charAt(0).toUpperCase() + candidate.slice(1)
+  }
+  if (!/^[A-G8]/.test(candidate)) return raw.trim()
+  const repaired = candidate
+    .replace(/^8/, 'B')
+    .replace(/^([A-G][#b]?(?:m|maj|min|dim|aug|sus|add)?)y/i, (_match, head: string) => head + '7')
+    .replace(/bs$/, 'b5')
+    .replace(/s$/, '5')
+    .replace(/[iz]$/i, '7')
+  if (isChordToken(repaired)) return normalizeChordSymbol(repaired)
+  // Last resort: one character is wrong ("Bbmgj7" for Bbmaj7). Only single-symbol
+  // substitutions are tried, so a real word cannot be turned into a chord.
+  for (let index = 0; candidate.length > 3 && index < candidate.length; index++) {
+    for (const letter of CHORD_LETTERS) {
+      if (letter === candidate[index]) continue
+      // Digits and letters are not interchangeable here: "A1" is a section label,
+      // not a misread "Am".
+      if (/\d/.test(letter) !== /\d/.test(candidate[index]!)) continue
+      const trial = candidate.slice(0, index) + letter + candidate.slice(index + 1)
+      if (isChordToken(trial)) return normalizeChordSymbol(trial)
+    }
+  }
+  return raw.trim()
+}
+
 /** Strip bars, dots and repeat slashes glued to a chord token. */
 function cleanToken(raw: string): string {
   return raw
@@ -74,7 +114,7 @@ export function chordTokensIn(line: string): { text: string; col: number }[] {
   for (const match of line.matchAll(/\S+/g)) {
     const raw = cleanToken(match[0])
     if (!raw || /^[-–—./\\|]+$/.test(raw) || raw === '%') continue
-    const symbol = normalizeChordSymbol(raw)
+    const symbol = repairChordToken(raw)
     if (!isChordToken(symbol)) continue
     tokens.push({ text: symbol, col: match.index ?? 0 })
   }
@@ -95,8 +135,22 @@ export function isChordLine(line: string): boolean {
   const words = trimmed
     .split(/\s+/)
     .filter((word) => word && !/^[|:;,·.%\-–—/\\]+$/.test(word) && !REPEAT.test(word))
-  // Every word must be a chord: one stray word means this is a lyric line.
-  return words.length === 0 || words.every((word) => isChordToken(cleanToken(word)))
+  // Every word must be a chord, or a chord OCR mangled beyond repair ("Famybs"):
+  // one unrelated word means this is a lyric line.
+  return (
+    words.length === 0 ||
+    words.every(
+      (word) =>
+        isChordToken(repairChordToken(cleanToken(word))) || looksLikeMangledChord(word),
+    )
+  )
+}
+
+const CHORD_LETTERS = 'maj7sbdimg#519'
+
+/** A short token that starts like a chord but OCR garbled, e.g. "Famybs". */
+function looksLikeMangledChord(word: string): boolean {
+  return /^[A-G][#b]?[A-Za-z0-9#/°ø]{1,6}$/.test(word) && /[0-9#msy/°ø]/.test(word.slice(1))
 }
 
 const SECTION =
@@ -345,6 +399,26 @@ export function chordSegments(line: string): ChordSegment[] {
   return segments
 }
 
+/**
+ * Clean up the words OCR mangles. Chord lines are left alone so their columns and
+ * symbols stay exactly as recognised.
+ */
+export function cleanOcrText(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => {
+      if (line.includes('[') || isChordLine(line)) return line
+      // A line of bars and numbers (`| 1 |`) has no words to repair.
+      if (!/[a-z]/i.test(line)) return line
+      return line
+        .replace(/\b8(?=[a-z])/g, 'g')
+        .replace(/(^|\s)\|(?=\s|$)/g, '$1I')
+        .replace(/([a-z])(\]+)/g, (_match, letter: string, run: string) => letter + 'l'.repeat(run.length))
+        .replace(/(^|\s)1(?=\s|$)/g, '$1I')
+    })
+    .join('\n')
+}
+
 /** True when a line carries actual words (not just bar lines) next to its chords. */
 export function hasLyricText(segments: ChordSegment[]): boolean {
   const text = segments.map((segment) => segment.text).join('')
@@ -354,7 +428,9 @@ export function hasLyricText(segments: ChordSegment[]): boolean {
 // ---------- Uploaded file formats ----------
 
 export const FILE_ACCEPT =
-  '.pdf,.docx,.txt,.md,.markdown,.text,.html,.htm,.chordpro,.cho,.crd,.pro'
+  '.pdf,.docx,.txt,.md,.markdown,.text,.html,.htm,.chordpro,.cho,.crd,.pro,.png,.jpg,.jpeg,.webp'
+
+const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp'])
 
 const TEXT_EXTENSIONS = new Set([
   'txt',
@@ -372,9 +448,29 @@ export function fileExtension(name: string): string {
   return index === -1 ? '' : name.slice(index + 1).toLowerCase()
 }
 
+export function isImageFile(name: string): boolean {
+  return IMAGE_EXTENSIONS.has(fileExtension(name))
+}
+
 export function isSupportedFile(name: string): boolean {
   const ext = fileExtension(name)
-  return ext === 'pdf' || ext === 'docx' || ext === 'html' || ext === 'htm' || TEXT_EXTENSIONS.has(ext)
+  return (
+    ext === 'pdf' ||
+    ext === 'docx' ||
+    ext === 'html' ||
+    ext === 'htm' ||
+    isImageFile(name) ||
+    TEXT_EXTENSIONS.has(ext)
+  )
+}
+
+/**
+ * True when a page really contains words. A scanned PDF still has a text layer of
+ * nothing but page numbers (or no layer at all), which is the signal to run OCR.
+ */
+export function hasReadableText(text: string): boolean {
+  const letters = text.match(/[\p{L}\p{N}]/gu)
+  return (letters?.length ?? 0) >= 12
 }
 
 /** Hebrew message shown in the upload view for a format the app cannot read. */
@@ -385,7 +481,7 @@ export function unsupportedFileMessage(name: string): string {
   return (
     'סוג הקובץ "' +
     (ext || 'לא ידוע') +
-    '" אינו נתמך. אפשר להעלות PDF, DOCX, TXT, MD, HTML או ChordPro.'
+    '" אינו נתמך. אפשר להעלות PDF, DOCX, TXT, MD, HTML, ChordPro, או תמונה (PNG/JPG/WEBP).'
   )
 }
 
@@ -403,25 +499,142 @@ export function htmlToText(html: string): string {
   return String(doc.body?.textContent ?? '').replace(/\n{3,}/g, '\n\n')
 }
 
+// ---------- OCR geometry ----------
+
+export type OcrBox = { x0: number; y0: number; x1: number; y1: number }
+export type OcrWord = { text: string; confidence?: number; bbox: OcrBox }
+export type OcrLine = { words: OcrWord[]; bbox: OcrBox }
+
+/**
+ * Turn OCR lines into pdf.js-like text items. Every word of a line shares the
+ * line's baseline, so line grouping downstream is exact instead of approximate.
+ */
+export function ocrLinesToPdfItems(lines: OcrLine[]): PdfTextItem[] {
+  const items: PdfTextItem[] = []
+  for (const line of lines) {
+    const baseline = line.bbox?.y1 ?? line.words[0]?.bbox?.y1 ?? 0
+    // Low-confidence words are kept: a misread chord still carries its letters, and
+    // the chord repair step has a better chance of fixing it than of finding it.
+    const words = line.words.filter(
+      (word) => (word.text ?? '').trim() && /[\p{L}\p{N}]/u.test(word.text),
+    )
+    for (const word of words) {
+      items.push({
+        str: (word.text ?? '').replace(/\s+$/, ''),
+        width: Math.max(1, (word.bbox?.x1 ?? 0) - (word.bbox?.x0 ?? 0)),
+        transform: [1, 0, 0, 1, word.bbox?.x0 ?? 0, -baseline],
+        hasEOL: false,
+      })
+    }
+  }
+  return items
+}
+
+/** Flatten tesseract's block tree into lines of words. */
+export function ocrBlocksToLines(blocks: unknown): OcrLine[] {
+  const lines: OcrLine[] = []
+  for (const block of (blocks as any[]) ?? []) {
+    for (const paragraph of block?.paragraphs ?? []) {
+      for (const line of paragraph?.lines ?? []) {
+        const words = (line?.words ?? []).filter((word: OcrWord) => word?.text?.trim())
+        if (words.length > 0) lines.push({ bbox: line.bbox, words })
+      }
+    }
+  }
+  return lines
+}
+
+/**
+ * Compose recognised OCR lines into one text item per line. Lyrics are joined with a
+ * single space, which keeps them readable, while a chord row is padded so each chord
+ * sits above the lyric word it is printed over.
+ */
+export function composeOcrLines(lines: OcrLine[]): PdfTextItem[] {
+  const rows = lines.map((line) => {
+    const words = [...line.words]
+      .filter((word) => (word.text ?? '').trim())
+      .sort((a, b) => a.bbox.x0 - b.bbox.x0)
+      .map((word) => ({
+        text: word.text.trim(),
+        x: word.bbox.x0,
+        chord: isChordToken(repairChordToken(word.text)),
+      }))
+    let start = 0
+    const placed = words.map((word) => {
+      const index = start
+      start += word.text.length + 1
+      return { ...word, index }
+    })
+    return {
+      baseline: line.bbox?.y1 ?? 0,
+      words: placed,
+      text: placed.map((word) => word.text).join(' '),
+      isChordLine:
+        placed.length > 0 &&
+        placed.filter((word) => word.chord).length >= Math.ceil(placed.length * 0.6),
+    }
+  })
+
+  const items: PdfTextItem[] = []
+  for (let index = 0; index < rows.length; index++) {
+    const row = rows[index]!
+    // A chord row belongs to the first lyric row under it.
+    const lyric = row.isChordLine
+      ? rows.slice(index + 1).find((candidate) => !candidate.isChordLine && candidate.words.length > 0)
+      : undefined
+
+    let text = row.text
+    if (row.isChordLine && lyric) {
+      let out = ''
+      for (const chord of row.words) {
+        let target = 0
+        let nearest = Infinity
+        for (const word of lyric.words) {
+          const distance = Math.abs(word.x - chord.x)
+          if (distance < nearest) {
+            nearest = distance
+            target = word.index
+          }
+        }
+        const column = Math.max(target, out.length === 0 ? 0 : out.length + 1)
+        out += ' '.repeat(Math.max(0, column - out.length)) + chord.text
+      }
+      text = out
+    }
+
+    items.push({
+      str: text,
+      width: Math.max(1, text.length),
+      transform: [1, 0, 0, 1, 0, -row.baseline],
+      hasEOL: false,
+    })
+  }
+  return items
+}
+
 // ---------- PDF geometry ----------
 
 type Cell = { x: number; str: string; width: number }
 type Row = { y: number; cells: Cell[] }
 
-function rowToText(cells: Cell[], avgCharWidth: number): string {
+/**
+ * Lay a line out by character column instead of by pixel gap: each item is placed
+ * at the column its x position implies, so a chord row and the lyric row under it
+ * keep the same columns — which is what the chord anchoring relies on.
+ */
+function rowToText(cells: Cell[], charWidth: number, originX: number): string {
   const sorted = [...cells].sort((a, b) => a.x - b.x)
   let out = ''
-  let cursor = 0
+  const width = Math.max(1, charWidth)
   for (const cell of sorted) {
-    if (out.length > 0) {
-      const gap = cell.x - cursor
-      if (gap > avgCharWidth * 0.4) {
-        const spaces = Math.max(1, Math.round(gap / (avgCharWidth * 1.15)))
-        out += ' '.repeat(Math.min(spaces, 24))
-      }
+    const column = Math.max(0, Math.round((cell.x - originX) / width))
+    if (out.length === 0) {
+      out += cell.str
+      continue
     }
+    if (column > out.length) out += ' '.repeat(Math.min(column - out.length, 80))
+    else if (column < out.length) out += ' '
     out += cell.str
-    cursor = cell.x + cell.width
   }
   return out.replace(/\s+$/, '')
 }
@@ -483,7 +696,8 @@ export function pdfItemsToText(items: PdfTextItem[]): string {
   const twoColumn =
     rows.length >= 8 && splits.length >= Math.max(5, Math.ceil(rows.length * 0.6))
 
-  if (!twoColumn) return rows.map((row) => rowToText(row.cells, avgCharWidth)).join('\n')
+  if (!twoColumn)
+    return rows.map((row) => rowToText(row.cells, avgCharWidth, minX)).join('\n')
 
   const splitByY = new Map<number, number>(splits.map((row) => [row.y, row.splitAt]))
   const left: string[] = []
@@ -492,11 +706,11 @@ export function pdfItemsToText(items: PdfTextItem[]): string {
     const sorted = [...row.cells].sort((a, b) => a.x - b.x)
     const splitAt = splitByY.get(row.y)
     if (splitAt === undefined) {
-      left.push(rowToText(row.cells, avgCharWidth))
+      left.push(rowToText(row.cells, avgCharWidth, minX))
       continue
     }
-    left.push(rowToText(sorted.slice(0, splitAt), avgCharWidth))
-    right.push(rowToText(sorted.slice(splitAt), avgCharWidth))
+    left.push(rowToText(sorted.slice(0, splitAt), avgCharWidth, minX))
+    right.push(rowToText(sorted.slice(splitAt), avgCharWidth, minX))
   }
   return [...left, ...right].filter((line) => line.trim().length > 0).join('\n')
 }
