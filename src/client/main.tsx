@@ -1,5 +1,12 @@
 import { useEffect, useState, useRef, useCallback } from 'react'
 import { createRoot } from 'react-dom/client'
+if (typeof (Uint8Array.prototype as any).toHex !== 'function') {
+  (Uint8Array.prototype as any).toHex = function (this: Uint8Array): string {
+    let s = ''
+    for (let i = 0; i < this.length; i++) s += this[i].toString(16).padStart(2, '0')
+    return s
+  }
+}
 import * as pdfjsLib from 'pdfjs-dist'
 import mammoth from 'mammoth'
 import {
