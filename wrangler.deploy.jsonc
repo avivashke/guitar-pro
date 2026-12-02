@@ -18,7 +18,7 @@
     {
       "binding": "DB",
       "database_name": "guitar-pro",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "9630852d-8f05-4abc-a9ec-8cd4668b89be",
       "migrations_dir": "./migrations"
     }
   ],
