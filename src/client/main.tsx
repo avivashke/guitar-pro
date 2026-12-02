@@ -26,6 +26,7 @@ import {
   htmlToText,
   isSupportedFile,
   unsupportedFileMessage,
+  mergePages,
   FILE_ACCEPT,
 } from './import'
 import './style.css'
@@ -558,7 +559,8 @@ function App() {
           const content = await page.getTextContent()
           pages.push(pdfItemsToText(content.items as any))
         }
-        text = pages.join('\n\n')
+        // Headers and footers repeat on every page; they are not lyrics.
+        text = mergePages(pages)
       } else if (name.endsWith('.docx')) {
         const buf = await file.arrayBuffer()
         const r = await mammoth.extractRawText({ arrayBuffer: buf })

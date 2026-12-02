@@ -5,8 +5,11 @@ import {
   hasLyricText,
   isChordLine,
   isSectionLabel,
+  isChordToken,
   isSupportedFile,
+  mergePages,
   normalizeChordSheet,
+  normalizeChordSymbol,
   pdfItemsToText,
   snapToWordStart,
   unsupportedFileMessage,
@@ -109,6 +112,79 @@ test('only formats the parser understands are offered', () => {
   expect(unsupportedFileMessage('old.doc')).toContain('.docx')
   expect(unsupportedFileMessage('scan.png')).toContain('אינו נתמך')
   expect(unsupportedFileMessage('scan.png')).toContain('png')
+})
+
+test('dot leaders and slash repeats are read as chord lines', () => {
+  expect(isChordLine('G . . . . D . . . .')).toBe(true)
+  expect(isChordLine('G/// D/// Am///')).toBe(true)
+  expect(normalizeChordSheet('G . . . . D . . . .\nMama take this')).toBe(
+    '[G]Mama take [D]this',
+  )
+})
+
+test('chords in parentheses next to the lyric become inline chords', () => {
+  expect(normalizeChordSheet('(G)Mama (D)take')).toBe('[G]Mama [D]take')
+  // A row of parenthesised chords above a lyric is anchored like any chord row.
+  expect(normalizeChordSheet('(G)   (D)\nMama take')).toBe('[G]Mama [D]take')
+})
+
+test('jazz shorthand, unicode accidentals and degrees are canonicalised', () => {
+  expect(normalizeChordSymbol('C-7')).toBe('Cm7')
+  expect(normalizeChordSymbol('Cmin7')).toBe('Cm7')
+  expect(normalizeChordSymbol('CΔ7')).toBe('Cmaj7')
+  expect(normalizeChordSymbol('Bø7')).toBe('Bm7b5')
+  expect(normalizeChordSymbol('C°7')).toBe('Cdim7')
+  expect(normalizeChordSymbol('A7(♭9)')).toBe('A7b9')
+  expect(normalizeChordSymbol('C(add9)')).toBe('Cadd9')
+  expect(normalizeChordSymbol('G♯m7')).toBe('G#m7')
+  expect(isChordToken('B♭7')).toBe(true)
+  expect(isChordToken('G6/9')).toBe(true)
+  expect(normalizeChordSheet('C-7   F7\nMama take')).toBe('[Cm7]Mama [F7]take')
+})
+
+test('repeat markers do not stop a chord line from being recognised', () => {
+  expect(isChordLine('G D Em x2')).toBe(true)
+  expect(isChordLine('Am  F  (4x)')).toBe(true)
+  expect(normalizeChordSheet('G   D  x2\nMama take')).toContain('[G]Mama')
+})
+
+test('tablature staves are never mistaken for chord lines', () => {
+  expect(isChordLine('e|--3--2--0--')).toBe(false)
+  expect(isChordLine('|--0--2--3--')).toBe(false)
+})
+
+test('a header repeated on every page is dropped, a real chord line is kept', () => {
+  const pages = [
+    'Wonderwall - Oasis\nVerse 1\nG   D\nToday is gonna be\nPage 1',
+    'Wonderwall - Oasis\nVerse 2\nEm  C\nAnd after all\nPage 2',
+  ]
+  const merged = mergePages(pages)
+  expect(merged.match(/Wonderwall - Oasis/g)).toBeNull()
+  const sheet = normalizeChordSheet(merged)
+  expect(sheet).toContain('Verse 1')
+  expect(sheet).toContain('Today is gonna be')
+  expect(sheet).toContain('[Em]And')
+  expect(sheet).not.toContain('Oasis')
+})
+
+test('a chorus repeated in the middle of pages is not treated as a header', () => {
+  const page = (n: number) =>
+    `Song header\nFiller ${n}a\nAnd after all\nYou're my wonderwall\nFiller ${n}b\n`
+  const merged = mergePages([page(1), page(2), page(3)])
+  expect(merged.match(/And after all/gm)).toHaveLength(3)
+  expect(merged).not.toContain('Song header')
+})
+
+test('a two-column PDF page is read one column at a time', () => {
+  const items = []
+  for (let i = 0; i < 9; i++) {
+    items.push({ str: 'left' + i, width: 30, transform: [1, 0, 0, 1, 50, 700 - i * 12] })
+    items.push({ str: 'right' + i, width: 34, transform: [1, 0, 0, 1, 330, 700 - i * 12] })
+  }
+  const lines = pdfItemsToText(items).split('\n')
+  expect(lines).toHaveLength(18)
+  expect(lines.slice(0, 9).every((line) => line.startsWith('left'))).toBe(true)
+  expect(lines.slice(9).every((line) => line.startsWith('right'))).toBe(true)
 })
 
 test('pdf items are regrouped into lines by baseline and column gap', () => {

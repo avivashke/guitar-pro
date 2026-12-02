@@ -1,7 +1,11 @@
-// Turning whatever the user uploaded into a chord sheet the app can render:
-// PDF text items become aligned lines again, "chord above lyric" pages become
-// inline ChordPro, and page noise is dropped. Every chord that ends up inside
-// brackets is clickable in the chord sheet.
+// Smart scanning for uploaded documents.
+//
+// Chord sheets come in many visual shapes: ChordPro brackets, plain lyrics with a
+// chord row above them, dot/slash leaders, chords in parentheses, jazz shorthand
+// (C-7, Bø7, CΔ7), unicode accidentals (♯/♭), bar lines, two-column PDFs and
+// repeated page headers. Everything here works towards one output: a chord sheet
+// where each chord sits in the lyric line, exactly above the syllable it belongs
+// to, so every chord in the result is clickable.
 
 export type PdfTextItem = {
   str?: string
@@ -10,31 +14,101 @@ export type PdfTextItem = {
   hasEOL?: boolean
 }
 
-// Extensions are limited to real chord numbers, so a section label like "A1" or
-// "A2" is not mistaken for a chord.
-const CHORD_TOKEN =
-  /^[A-G](?:#|b)?(?:(?:maj|min|m|M|dim|aug|add|°|ø)|sus(?:2|4)?)?(?:5|6|7|9|11|13)?(?:sus(?:2|4))?(?:\d*(?:#|b)\d+)?(?:\/[A-G](?:#|b)?)?$/
+// ---------- Chord symbols ----------
 
-/** A line made only of chord symbols (and optional bar lines). */
+// Canonical spelling this module produces: root, quality, extension, alterations,
+// slash bass. Anything that does not reduce to this is not a chord.
+const CANONICAL =
+  /^[A-G](?:#|b)?(?:maj|m|dim|aug|sus2|sus4|add)?(?:5|6|7|9|11|13)?(?:sus2|sus4)?(?:(?:add|b|#)\d{1,2})*(?:\/[A-G](?:#|b)?|\/\d{1,2})?$/
+
+/**
+ * Rewrite the many ways people (and PDF generators) write one chord into a single
+ * spelling: unicode accidentals, `C-7`/`Cmin7` -> `Cm7`, `CΔ7` -> `Cmaj7`,
+ * `Bø7` -> `Bm7b5`, `C°7` -> `Cdim7`, `A7(♭9)` -> `A7b9`, `C(add9)` -> `Cadd9`.
+ */
+export function normalizeChordSymbol(raw: string): string {
+  let symbol = raw
+    .trim()
+    .replace(/\s+/g, '')
+    .replace(/♯/g, '#')
+    .replace(/♭/g, 'b')
+    .replace(/[Δ∆]/g, 'maj')
+    .replace(/ø7?/gi, 'm7b5')
+    .replace(/°/g, 'dim')
+  // Inline extensions in brackets: C(add9), A7(b9), C(no3)
+  symbol = symbol
+    .replace(/\((?:no|omit)\d{1,2}\)/gi, '')
+    .replace(/\((?:add|b|#|\+|-)?\d{1,2}\)/gi, (group) =>
+      group.replace(/[()]/g, '').replace(/^\+/, ''),
+    )
+    .replace(/[()]/g, '')
+  if (/^[a-h]/.test(symbol) && !/^(add|b|no)/i.test(symbol)) {
+    symbol = symbol.charAt(0).toUpperCase() + symbol.slice(1)
+  }
+  return symbol
+    .replace(/^([A-G][#b]?)min/i, '$1m')
+    .replace(/^([A-G][#b]?)mi(?=\d|$)/i, '$1m')
+    .replace(/^([A-G][#b]?)MAJ/, '$1maj')
+    .replace(/^([A-G][#b]?)-(?=\d|$)/, '$1m')
+    .replace(/^([A-G][#b]?)M(?=\d|$)/, '$1maj')
+}
+
+export function isChordToken(raw: string): boolean {
+  const symbol = normalizeChordSymbol(raw)
+  if (!symbol) return false
+  return CANONICAL.test(symbol)
+}
+
+/** Strip bars, dots and repeat slashes glued to a chord token. */
+function cleanToken(raw: string): string {
+  return raw
+    .replace(/^[|:;,·]+/, '')
+    .replace(/[|:;,·]+$/, '')
+    .replace(/^\/{2,}|\/{2,}$/g, '')
+    .replace(/^\.+|\.+$/g, '')
+}
+
+/** Every chord in a line with the column it starts at; separators are skipped. */
+export function chordTokensIn(line: string): { text: string; col: number }[] {
+  const tokens: { text: string; col: number }[] = []
+  for (const match of line.matchAll(/\S+/g)) {
+    const raw = cleanToken(match[0])
+    if (!raw || /^[-–—./\\|]+$/.test(raw) || raw === '%') continue
+    const symbol = normalizeChordSymbol(raw)
+    if (!isChordToken(symbol)) continue
+    tokens.push({ text: symbol, col: match.index ?? 0 })
+  }
+  return tokens
+}
+
+// Tablature staves ("e|--3--", "|---0---") are layout, never chords.
+const TAB_STAFF = /^(?:[eEaAdDgGbB]\s*[|:]|[|:]\s*-{2,}|-{3,})/
+
+/** A line made only of chord symbols (bar lines, dots and slashes allowed). */
 export function isChordLine(line: string): boolean {
   const trimmed = line.trim()
-  if (!trimmed || trimmed.includes('[')) return false
-  const tokens = trimmed
+  if (!trimmed || trimmed.includes('[') || TAB_STAFF.test(trimmed)) return false
+  const chords = chordTokensIn(line)
+  if (chords.length === 0) return false
+  // Repeat markers such as "x2" or "(4x)" are part of a chord line, not lyrics.
+  const REPEAT = /^\(?\d+\s*x\)?$|^x\d+$/i
+  const words = trimmed
     .split(/\s+/)
-    .map((t) => t.replace(/^[|:]+|[|:]+$/g, ''))
-    .filter((t) => t.length > 0 && t !== '|')
-  if (tokens.length === 0) return false
-  return tokens.every((t) => CHORD_TOKEN.test(t) || t === '%')
+    .filter((word) => word && !/^[|:;,·.%\-–—/\\]+$/.test(word) && !REPEAT.test(word))
+  // Every word must be a chord: one stray word means this is a lyric line.
+  return words.length === 0 || words.every((word) => isChordToken(cleanToken(word)))
 }
 
 const SECTION =
-  /^(intro|verse|chorus|pre[- ]?chorus|bridge|outro|solo|interlude|instrumental|tag|hook|refrain|coda|riff|breakdown)\b[\s\S]{0,28}$/i
+  /^(intro|verse|chorus|pre[- ]?chorus|bridge|outro|solo|interlude|instrumental|tag|hook|refrain|coda|riff|breakdown|couplet|strophe|refrain|part)\b[\s\S]{0,28}$/i
 
 export function isSectionLabel(line: string): boolean {
   const trimmed = line.trim()
   if (!trimmed || trimmed.length > 34 || trimmed.includes('[')) return false
   return SECTION.test(trimmed) || /^[A-D]\d?(\s*\([^)]{0,24}\))?$/.test(trimmed)
 }
+
+// ---------- Text clean-up ----------
 
 function decodeEntities(input: string): string {
   const named: Record<string, string> = {
@@ -86,15 +160,13 @@ export function snapToWordStart(line: string, col: number): number {
 }
 
 function alignChords(chordLine: string, lyricLine: string): string {
-  const chords: { text: string; col: number }[] = []
-  for (const match of chordLine.matchAll(/\S+/g)) {
-    const text = match[0].replace(/^[|:]+|[|:]+$/g, '')
-    if (!text) continue
-    chords.push({ text, col: snapToWordStart(lyricLine, match.index ?? 0) })
-  }
+  const chords = chordTokensIn(chordLine).map((chord) => ({
+    text: chord.text,
+    col: snapToWordStart(lyricLine, chord.col),
+  }))
   if (chords.length === 0) return lyricLine
   if (!lyricLine.trim()) {
-    return chords.map((c) => `[${c.text}]`).join(' ')
+    return chords.map((chord) => `[${chord.text}]`).join(' ')
   }
   let out = ''
   let cursor = 0
@@ -110,10 +182,72 @@ function alignChords(chordLine: string, lyricLine: string): string {
   return out
 }
 
+const PAREN_CHORD =
+  /\(\s*([A-G][#b]?(?:m|maj|min|dim|aug|sus|add|°|ø)?\d*(?:[#b]\d+)?(?:\/[A-G][#b]?)?)\s*\)/g
+
 /**
- * Normalise pasted or extracted text into a sheet the app can render:
- * ChordPro chords inline in the lyric line, sections kept as labels, page noise
- * removed, whitespace trimmed.
+ * `(G) Mama` becomes `[G]Mama`, but a row that is only `(G)  (D)` keeps its
+ * columns so the caller can put those chords above the lyric line below it.
+ */
+export function convertParenthesisedChords(line: string): string {
+  if (!/\(\s*[A-G]/.test(line)) return line
+  const wordsOnly = line
+    .replace(new RegExp(PAREN_CHORD.source, 'g'), ' ')
+    .replace(/[|\s.,;:()\-]+/g, ' ')
+    .trim()
+  const hasWords = /[\p{L}\p{N}]/u.test(wordsOnly) && !isChordLine(line)
+  if (!hasWords) return line
+  return line.replace(new RegExp(PAREN_CHORD.source, 'g'), (_match, chord: string) =>
+    `[${normalizeChordSymbol(chord)}]`,
+  )
+}
+
+/**
+ * Drop running headers and footers from a multi-page document. Only the first and
+ * last lines of a page are considered, so a chorus that repeats in the middle of
+ * several pages is kept.
+ */
+export function mergePages(pages: string[]): string {
+  const clean = pages.map((page) => page ?? '')
+  if (clean.length < 2) return clean.join('\n\n')
+
+  const seenIn = new Map<string, number>()
+  const edgeLines = new Set<string>()
+  for (const page of clean) {
+    const filled = page.split('\n').filter((line) => line.trim())
+    const lines = new Set(filled.map((line) => line.trim()))
+    for (const line of lines) seenIn.set(line, (seenIn.get(line) ?? 0) + 1)
+    for (const line of [...filled.slice(0, 2), ...filled.slice(-2)]) {
+      edgeLines.add(line.trim())
+    }
+  }
+
+  // "Song - Artist", a credit line or a URL is page furniture wherever it lands.
+  const FURNITURE =
+    /\s[-–—|·]\s|https?:\/\/|www\.|©|^song\s*[:：]|^artist\s*[:：]|^by\s+/i
+  const threshold = Math.max(2, Math.ceil(clean.length / 2))
+
+  return clean
+    .map((page) =>
+      page
+        .split('\n')
+        .filter((line) => {
+          const trimmed = line.trim()
+          if (!trimmed || trimmed.length > 60) return true
+          if ((seenIn.get(trimmed) ?? 0) < threshold) return true
+          if (!edgeLines.has(trimmed) && !FURNITURE.test(trimmed)) return true
+          // A repeated chord or section line is the song, not page furniture.
+          return isChordLine(trimmed) || isSectionLabel(trimmed) || trimmed.includes('[')
+        })
+        .join('\n'),
+    )
+    .join('\n\n')
+}
+
+/**
+ * Normalise pasted or extracted text into a sheet the app can render: inline
+ * ChordPro chords in the lyric line, sections kept as labels, page noise and
+ * repeated headers removed, whitespace trimmed.
  */
 export function normalizeChordSheet(raw: string): string {
   if (!raw) return ''
@@ -122,19 +256,29 @@ export function normalizeChordSheet(raw: string): string {
     .replace(/\u00a0/g, ' ')
     .replace(/[\u200b\u200e\u200f\ufeff]/g, '')
     .replace(/\t/g, '    ')
+    .replace(/[♯♭]/g, (match) => (match === '♯' ? '#' : 'b'))
     .replace(/\[ch\]([^\]]+)\[\/ch\]/gi, '[$1]')
     .replace(/\[\/?tab\]/gi, '')
+    .replace(/\[\/?i\]/gi, '')
     .replace(
       /\[((?:intro|verse|chorus|pre[- ]?chorus|bridge|outro|solo|interlude|instrumental|tag|hook|coda|riff)(?:\s*\d+)?)\]/gi,
       '$1',
     )
 
+
+  // Chords in parentheses: inline with words they become brackets, on a row of
+  // their own they stay a chord row so the merge pass can anchor them.
+  text = text
+    .split('\n')
+    .map(convertParenthesisedChords)
+    .join('\n')
+
   // Page noise is dropped first, so a chord line still finds the lyric line that
   // belongs to it even when a page number sat between them.
   const lines = text
     .split('\n')
-    .map((l) => l.replace(/\s+$/, ''))
-    .filter((l) => !isPageNoise(l))
+    .map((line) => line.replace(/\s+$/, ''))
+    .filter((line) => !isPageNoise(line))
   const merged: string[] = []
 
   for (let i = 0; i < lines.length; i++) {
@@ -157,7 +301,7 @@ export function normalizeChordSheet(raw: string): string {
   }
 
   // Collapse runs of blank lines, trim the ends, and squeeze the double spaces
-  // that PDF extraction leaves behind in lyrics (chord lines keep their columns).
+  // that extraction leaves behind in lyrics (chord lines keep their columns).
   const cleaned: string[] = []
   for (const raw of merged) {
     const line = isChordLine(raw) ? raw : raw.replace(/ {2,}/g, ' ').trimEnd()
@@ -189,7 +333,7 @@ export function chordSegments(line: string): ChordSegment[] {
   for (const part of parts) {
     const match = part.match(/^\[([^\]]+)\]$/)
     if (match) {
-      pending = match[1].trim()
+      pending = normalizeChordSymbol(match[1])
       continue
     }
     const text = part.replace(/ {2,}/g, ' ')
@@ -259,14 +403,38 @@ export function htmlToText(html: string): string {
   return String(doc.body?.textContent ?? '').replace(/\n{3,}/g, '\n\n')
 }
 
+// ---------- PDF geometry ----------
+
+type Cell = { x: number; str: string; width: number }
+type Row = { y: number; cells: Cell[] }
+
+function rowToText(cells: Cell[], avgCharWidth: number): string {
+  const sorted = [...cells].sort((a, b) => a.x - b.x)
+  let out = ''
+  let cursor = 0
+  for (const cell of sorted) {
+    if (out.length > 0) {
+      const gap = cell.x - cursor
+      if (gap > avgCharWidth * 0.4) {
+        const spaces = Math.max(1, Math.round(gap / (avgCharWidth * 1.15)))
+        out += ' '.repeat(Math.min(spaces, 24))
+      }
+    }
+    out += cell.str
+    cursor = cell.x + cell.width
+  }
+  return out.replace(/\s+$/, '')
+}
+
 /**
- * Rebuild reading order from pdf.js text items: items on the same baseline are
- * one line, and the horizontal gap decides how many spaces go between them, so
- * chord columns stay roughly over the syllables they belong to.
+ * Rebuild reading order from pdf.js text items: items on the same baseline are one
+ * line, the horizontal gap decides the spacing, and a page that is laid out in two
+ * columns is read column by column instead of mixing the halves line by line.
  */
 export function pdfItemsToText(items: PdfTextItem[]): string {
-  type Cell = { x: number; str: string; width: number }
-  const rows: { y: number; cells: Cell[] }[] = []
+  const rows: Row[] = []
+  let minX = Infinity
+  let maxX = -Infinity
 
   for (const item of items) {
     const str = item.str ?? ''
@@ -275,11 +443,14 @@ export function pdfItemsToText(items: PdfTextItem[]): string {
     const x = transform[4] ?? 0
     const y = transform[5] ?? 0
     const width = item.width ?? str.length * 5
-    const row = rows.find((r) => Math.abs(r.y - y) <= 2.5)
+    minX = Math.min(minX, x)
+    maxX = Math.max(maxX, x + width)
+    const row = rows.find((candidate) => Math.abs(candidate.y - y) <= 2.5)
     if (row) row.cells.push({ x, str, width })
     else rows.push({ y, cells: [{ x, str, width }] })
   }
 
+  if (rows.length === 0) return ''
   rows.sort((a, b) => b.y - a.y)
 
   // A page-wide average character width handles proportional fonts far better
@@ -288,29 +459,44 @@ export function pdfItemsToText(items: PdfTextItem[]): string {
     (sum, item) => sum + Math.max(1, (item.str ?? '').length),
     0,
   )
-  const totalWidth = items.reduce(
-    (sum, item) => sum + (item.width ?? 0),
-    0,
-  )
+  const totalWidth = items.reduce((sum, item) => sum + (item.width ?? 0), 0)
   const avgCharWidth = totalChars > 0 ? totalWidth / totalChars : 5
 
-  return rows
-    .map((row) => {
-      row.cells.sort((a, b) => a.x - b.x)
-      let out = ''
-      let cursor = 0
-      for (const cell of row.cells) {
-        if (out.length > 0) {
-          const gap = cell.x - cursor
-          if (gap > avgCharWidth * 0.4) {
-            const spaces = Math.max(1, Math.round(gap / (avgCharWidth * 1.15)))
-            out += ' '.repeat(Math.min(spaces, 24))
-          }
-        }
-        out += cell.str
-        cursor = cell.x + cell.width
+  // Two-column detection: the page middle is empty on most rows, with text on
+  // both sides. Then reading order is left column first, right column second.
+  const mid = (minX + maxX) / 2
+  const splits: (Row & { splitAt: number })[] = []
+  for (const row of rows) {
+    const sorted = [...row.cells].sort((a, b) => a.x - b.x)
+    for (let index = 1; index < sorted.length; index++) {
+      const left = sorted[index - 1]
+      const right = sorted[index]
+      const leftEnd = left.x + left.width
+      const rightStart = right.x
+      if (leftEnd <= mid && rightStart >= mid && rightStart - leftEnd > avgCharWidth * 3) {
+        splits.push({ ...row, splitAt: index })
+        break
       }
-      return out.replace(/\s+$/, '')
-    })
-    .join('\n')
+    }
+  }
+
+  const twoColumn =
+    rows.length >= 8 && splits.length >= Math.max(5, Math.ceil(rows.length * 0.6))
+
+  if (!twoColumn) return rows.map((row) => rowToText(row.cells, avgCharWidth)).join('\n')
+
+  const splitByY = new Map<number, number>(splits.map((row) => [row.y, row.splitAt]))
+  const left: string[] = []
+  const right: string[] = []
+  for (const row of rows) {
+    const sorted = [...row.cells].sort((a, b) => a.x - b.x)
+    const splitAt = splitByY.get(row.y)
+    if (splitAt === undefined) {
+      left.push(rowToText(row.cells, avgCharWidth))
+      continue
+    }
+    left.push(rowToText(sorted.slice(0, splitAt), avgCharWidth))
+    right.push(rowToText(sorted.slice(splitAt), avgCharWidth))
+  }
+  return [...left, ...right].filter((line) => line.trim().length > 0).join('\n')
 }

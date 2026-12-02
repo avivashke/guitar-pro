@@ -4,17 +4,36 @@ Learn a song from a document or the web: import PDF/DOCX/TXT/MD, search and
 import chord sheets, click any chord for fingering/voicings/theory, and practise
 with a generated play-along chord timeline.
 
-Uploads are normalised before they become a song (`src/client/import.ts`): PDF text
-is regrouped from pdf.js items back into lines with their original columns,
-"chord above the lyric" pages are folded into inline ChordPro chords, `[ch]`/`[tab]`
-markup is converted, page numbers and running noise are dropped, and section
-labels (`Verse 1`, `[Chorus]`, `A1`) become styled headings.
+Uploads are normalised before they become a song (`src/client/import.ts`). The
+scanner is built to survive whatever shape a chord sheet arrives in:
+
+- **PDF geometry** — pdf.js items are regrouped into lines by baseline, the
+gap between items restores the original columns, and a page laid out in two
+columns is read column by column instead of line by line.
+- **Multi-page documents** — running headers and footers (title/artist lines,
+URLs, `Song:`/`Artist:`) are dropped once they repeat across pages, while a
+chorus that repeats in the middle of pages is kept; `Page 3 of 12` and bare page
+numbers are removed.
+- **Chord rows** — a row of chords above a lyric line is folded into inline
+ChordPro chords. Dot leaders (`G . . . D`), repeat slashes (`G///`), bar lines,
+`x2`/`(4x)` markers and tablature staves are all understood, so a chord row is
+recognised and a tab staff is not.
+- **Chord spelling** — `C-7`/`Cmin7` → `Cm7`, `CΔ7` → `Cmaj7`, `Bø7` → `Bm7b5`,
+`C°7` → `Cdim7`, `A7(♭9)` → `A7b9`, `C(add9)` → `Cadd9`, and `♯`/`♭` become
+`#`/`b` before anything else happens.
+- **Inline notations** — `(G)Mama` and a `(G)   (D)` row above the lyric both
+become positioned chords; `[ch]`/`[tab]` markup and section labels
+(`Verse 1`, `[Chorus]`, `A1`) are converted to styled headings.
 
 Chords are rendered above the exact character they belong to: `ChordSheet` splits
 a line into segments and draws each chord over the first character of its lyric
 text, so a chord can never land in the middle of a word (a chord column that falls
 inside a word is snapped back to the start of that word). The upload preview uses
 the same component, so both views render identically.
+
+No OCR: a scanned PDF that contains only page images has no text layer to read.
+A PDF, DOC, DOCX or image exported from a chord-site page works because the text
+is really there.
 
 Supported uploads are exactly what the file picker offers: PDF, DOCX, TXT, MD,
 HTML and ChordPro (`.chordpro`, `.cho`, `.crd`, `.pro`). Any other file shows a
