@@ -77,6 +77,12 @@ button.active { background: #4a7a5a; }
 .progressions { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 12px; }
 .prog-card { background: #161a16; border: 1px solid #2a2f2a; border-radius: 12px; padding: 14px; }
 .prog-card div { margin-top: 8px; }
+.jazz-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 16px; }
+.jazz-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.jazz-card { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; text-align: left; background: #161a16; border: 1px solid #2a2f2a; border-radius: 12px; padding: 12px 14px; color: #e8e6e1; font: inherit; }
+.jazz-card:hover { border-color: #9ab89a; }
+.jazz-card strong { color: #d4a574; font-size: 15px; }
+.jazz-meta { font-size: 12px; color: #8a9a7a; }
 .empty { text-align: center; color: #8a9a7a; padding: 36px 4px; }
 .view { margin-top: 16px; }
 .player { margin-top: 12px; }

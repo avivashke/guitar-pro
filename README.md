@@ -4,6 +4,12 @@ Learn a song from a document or the web: import PDF/DOCX/TXT/MD, search and
 import chord sheets, click any chord for fingering/voicings/theory, and practise
 with a generated play-along chord timeline.
 
+It also ships a built-in jazz repertoire (`src/client/jazz.ts`) — 43 lead-sheet
+charts with changes only, no lyrics: 17 bossa nova/samba pieces (Jobim, Marcos
+Valle, Bonfá, Menescal, Baden Powell), 17 American songbook standards and 9
+bebop/blues heads. Open one from the **jazz** tab, transpose or capo it, tap any
+chord for its diagram and theory, and run the play-along.
+
 - React + Vite single-page app served by a Hono Cloudflare Worker.
 - D1 database (binding `DB`) for the saved song library.
 - Sign in with Freebuff for per-user libraries (optional). Without an auth

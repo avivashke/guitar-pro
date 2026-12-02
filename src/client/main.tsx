@@ -15,6 +15,7 @@ import {
   noteAtString, noteIndex, chordToneLabels, ChordVoicing,
 } from './chords'
 import type { Song, Session } from '../shared/types'
+import { JAZZ_SONGS, JAZZ_CATEGORIES, type JazzCategory } from './jazz'
 import './style.css'
 
 try {
@@ -315,7 +316,7 @@ function ChordSheet({ text, onChordClick }: { text: string; onChordClick: (c: st
 function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [loaded, setLoaded] = useState(false)
-  const [view, setView] = useState<'home' | 'song' | 'upload' | 'library' | 'tools' | 'chords'>('home')
+  const [view, setView] = useState<'home' | 'song' | 'upload' | 'library' | 'tools' | 'chords' | 'jazz'>('home')
   const [songs, setSongs] = useState<Song[]>([])
   const [currentSong, setCurrentSong] = useState<Song | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -325,6 +326,8 @@ function App() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [chordModal, setChordModal] = useState<string | null>(null)
+  const [jazzQuery, setJazzQuery] = useState('')
+  const [jazzCategory, setJazzCategory] = useState<JazzCategory | 'all'>('all')
   const [transpose, setTranspose] = useState(0)
   const [capo, setCapo] = useState(0)
   const [uploadText, setUploadText] = useState('')
@@ -446,6 +449,24 @@ function App() {
     } finally {
       setBusy(false)
     }
+  }
+
+  function openJazzSong(song: (typeof JAZZ_SONGS)[number]) {
+    // A temp id, so "Save" writes a copy into the library instead of patching.
+    setCurrentSong({
+      id: `tmp-jazz-${song.slug}`,
+      title: song.title,
+      artist: song.composer,
+      key: song.key,
+      bpm: song.bpm,
+      body: song.body,
+      source: 'jazz',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    })
+    setTranspose(0)
+    setCapo(0)
+    setView('song')
   }
 
   async function loadSong(s: Song) {
@@ -597,6 +618,15 @@ function App() {
   }
 
   const enabled2 = enabled
+  const jazzFilter = jazzQuery.trim().toLowerCase()
+  const jazzSongs = JAZZ_SONGS.filter(
+    (s) =>
+      (jazzCategory === 'all' || s.category === jazzCategory) &&
+      (!jazzFilter ||
+        (s.title + ' ' + s.composer + ' ' + s.key + ' ' + s.style)
+          .toLowerCase()
+          .includes(jazzFilter)),
+  )
   const displayedBody = currentSong ? (transpose !== 0 ? transposeSheet(currentSong.body, transpose) : currentSong.body) : ''
 
   return (
@@ -604,7 +634,7 @@ function App() {
       <header>
         <span className="wordmark">🎸 Guitar Pro</span>
         <nav className="nav">
-          {(['home','song','upload','library','tools','chords'] as const).map((v) => (
+          {(['home','jazz','song','upload','library','tools','chords'] as const).map((v) => (
             <button key={v} className={view === v ? 'active' : 'quiet'} onClick={() => setView(v)}>{v}</button>
           ))}
         </nav>
@@ -763,6 +793,53 @@ function App() {
               <button onClick={() => setChordModal(['C','G','Am','F','Dm','Em','B7','F#m'][Math.floor(Math.random()*8)])}>Random chord</button>
             </section>
           </div>
+        </div>
+      )}
+
+      {view === 'jazz' && (
+        <div className="view">
+          <div className="intro">
+            <span className="eyebrow">Jazz repertoire</span>
+            <h1>Jazz standards</h1>
+            <p>
+              {JAZZ_SONGS.length} built-in chord charts: bossa nova and samba, American
+              songbook classics, bebop and blues. Changes only (no lyrics). Open one and
+              click any chord for its fingering, voicings and theory.
+            </p>
+          </div>
+          <div className="search-bar">
+            <input
+              value={jazzQuery}
+              onChange={(e) => setJazzQuery(e.target.value)}
+              placeholder="Filter by title, composer, key or style"
+            />
+          </div>
+          <div className="jazz-filters">
+            {JAZZ_CATEGORIES.map((c) => (
+              <button
+                key={c.id}
+                className={jazzCategory === c.id ? 'active' : 'quiet'}
+                onClick={() => setJazzCategory(c.id)}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+          {jazzSongs.length === 0 ? (
+            <p className="empty">No chart matches that filter.</p>
+          ) : (
+            <div className="jazz-grid">
+              {jazzSongs.map((s) => (
+                <button key={s.slug} className="jazz-card" onClick={() => openJazzSong(s)}>
+                  <strong>{s.title}</strong>
+                  <span className="muted">{s.composer}</span>
+                  <span className="jazz-meta">
+                    {s.key} · {s.style} · {s.form} · {s.bpm} BPM
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
