@@ -1,4 +1,16 @@
-import type { Song } from '../shared/types'
+import type { Song, LyricVersion } from '../shared/types'
+
+function safeParseLyrics(raw: string): LyricVersion[] | undefined {
+  try {
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return undefined
+    return parsed.filter(
+      (x: any) => x && typeof x.lang === 'string' && typeof x.text === 'string',
+    ) as LyricVersion[]
+  } catch {
+    return undefined
+  }
+}
 
 const schema = [
   `CREATE TABLE IF NOT EXISTS songs (
@@ -11,11 +23,20 @@ const schema = [
     bpm INTEGER,
     time_signature TEXT,
     body TEXT NOT NULL,
+    lyrics TEXT,
     source TEXT,
     source_url TEXT,
     audio_url TEXT,
     youtube_id TEXT,
     created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS onedrive_tokens (
+    owner_sub TEXT PRIMARY KEY,
+    access_token TEXT NOT NULL,
+    refresh_token TEXT,
+    expires_at INTEGER NOT NULL,
+    scope TEXT,
     updated_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS songs_owner_created ON songs(owner_sub, created_at DESC, id DESC)`,
@@ -47,6 +68,7 @@ export type SongRow = {
   bpm: number | null
   time_signature: string | null
   body: string
+  lyrics: string | null
   source: string | null
   source_url: string | null
   audio_url: string | null
@@ -64,6 +86,7 @@ export const mapSong = (row: SongRow): Song => ({
   bpm: row.bpm ?? undefined,
   timeSignature: row.time_signature ?? undefined,
   body: row.body,
+  lyrics: row.lyrics ? safeParseLyrics(row.lyrics) : undefined,
   source: row.source ?? undefined,
   sourceUrl: row.source_url ?? undefined,
   audioUrl: row.audio_url ?? undefined,

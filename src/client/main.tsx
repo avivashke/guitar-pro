@@ -200,7 +200,13 @@ function ChordDiagram({ voicing, name }: { voicing: ChordVoicing; name: string }
 }
 
 // ---------- Chord modal ----------
-function ChordModal({ chord, onClose }: { chord: string; onClose: () => void }) {
+interface LyricModalProps {
+  chord: string
+  onClose: () => void
+  lyrics?: { lang: string; text: string }[]
+}
+
+function ChordModal({ chord, onClose, lyrics }: LyricModalProps) {
   const [voicingIdx, setVoicingIdx] = useState(0)
   const voicings = generateVoicings(chord, 8)
   const v = voicings[Math.min(voicingIdx, voicings.length - 1)]
@@ -267,6 +273,19 @@ function ChordModal({ chord, onClose }: { chord: string; onClose: () => void }) 
               </button>
               {showTheory && (
                 <pre className="theory">{theory}</pre>
+              )}
+              {lyrics && lyrics.length > 0 && (
+                <div className="lyrics-section">
+                  <h4>Lyrics</h4>
+                  <div className="lyrics-grid">
+                    {lyrics.map((lyric, i) => (
+                      <div key={i} className="lyric-item">
+                        <span className="lyric-lang">{lyric.lang.toUpperCase()}</span>
+                        <pre className="lyric-text">{lyric.text}</pre>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               )}
               <h4>Other positions</h4>
               <div className="positions">
@@ -483,6 +502,7 @@ function App() {
         bpm: currentSong.bpm,
         timeSignature: currentSong.timeSignature,
         body: currentSong.body,
+        lyrics: currentSong.lyrics,
         source: currentSong.source,
         sourceUrl: currentSong.sourceUrl,
         audioUrl: currentSong.audioUrl,
@@ -1018,7 +1038,7 @@ function App() {
         </div>
       )}
 
-      {chordModal && <ChordModal chord={chordModal} onClose={() => setChordModal(null)} />}
+      {chordModal && <ChordModal chord={chordModal} onClose={() => setChordModal(null)} lyrics={currentSong?.lyrics} />}
     </main>
   )
 }

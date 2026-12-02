@@ -13,6 +13,11 @@ export type ChordVoicing = {
   label?: string
 }
 
+export type LyricVersion = {
+  lang: string // ISO language code, e.g. 'en', 'es', 'he'
+  text: string
+}
+
 export type Song = {
   id: string
   title: string
@@ -22,6 +27,7 @@ export type Song = {
   bpm?: number
   timeSignature?: string
   body: string // chord sheet text (ChordPro or plain)
+  lyrics?: LyricVersion[] // lyrics in one or more languages
   source?: string
   sourceUrl?: string
   audioUrl?: string

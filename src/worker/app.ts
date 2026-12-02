@@ -228,7 +228,7 @@ export function createApp(
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
     if (!body || typeof body !== 'object' || Array.isArray(body))
       return c.json({ error: 'Invalid body.' }, 400)
-    const allowed = new Set(['title','artist','key','capo','bpm','timeSignature','body','source','sourceUrl','audioUrl','youtubeId'])
+    const allowed = new Set(['title','artist','key','capo','bpm','timeSignature','body','lyrics','source','sourceUrl','audioUrl','youtubeId'])
     if (Object.keys(body).some((k) => !allowed.has(k)))
       return c.json({ error: 'Invalid field.' }, 400)
     if (typeof body.title !== 'string') return c.json({ error: 'Invalid title.' }, 400)
@@ -254,14 +254,15 @@ export function createApp(
       sourceUrl: body.sourceUrl ? String(body.sourceUrl).trim().slice(0, 500) : undefined,
       audioUrl: body.audioUrl ? String(body.audioUrl).trim().slice(0, 500) : undefined,
       youtubeId: body.youtubeId ? String(body.youtubeId).trim().slice(0, 50) : undefined,
+      lyrics: body.lyrics !== undefined ? body.lyrics : undefined,
       createdAt: now,
       updatedAt: now,
     }
     await c
       .get('db')
       .prepare(
-        `INSERT INTO songs (id, owner_sub, title, artist, key, capo, bpm, time_signature, body, source, source_url, audio_url, youtube_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO songs (id, owner_sub, title, artist, key, capo, bpm, time_signature, body, lyrics, source, source_url, audio_url, youtube_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         song.id,
@@ -273,6 +274,7 @@ export function createApp(
         song.bpm ?? null,
         song.timeSignature ?? null,
         song.body,
+        song.lyrics ?? null,
         song.source ?? null,
         song.sourceUrl ?? null,
         song.audioUrl ?? null,
@@ -312,7 +314,7 @@ export function createApp(
     const row = await c
       .get('db')
       .prepare(
-        `UPDATE songs SET title=?, artist=?, key=?, capo=?, bpm=?, time_signature=?, body=?, source=?, source_url=?, audio_url=?, youtube_id=?, updated_at=? WHERE id=? AND owner_sub=? RETURNING *`,
+        `UPDATE songs SET title=?, artist=?, key=?, capo=?, bpm=?, time_signature=?, body=?, lyrics=?, source=?, source_url=?, audio_url=?, youtube_id=?, updated_at=? WHERE id=? AND owner_sub=? RETURNING *`,
       )
       .bind(
         title,
@@ -322,6 +324,7 @@ export function createApp(
         body.bpm !== undefined ? (typeof body.bpm === 'number' ? body.bpm : null) : existing.bpm,
         body.timeSignature !== undefined ? (body.timeSignature ? String(body.timeSignature).trim().slice(0, 20) : null) : existing.time_signature,
         songBody,
+        body.lyrics !== undefined ? JSON.stringify(body.lyrics) : existing.lyrics,
         body.source !== undefined ? (body.source ? String(body.source).trim().slice(0, 100) : null) : existing.source,
         body.sourceUrl !== undefined ? (body.sourceUrl ? String(body.sourceUrl).trim().slice(0, 500) : null) : existing.source_url,
         body.audioUrl !== undefined ? (body.audioUrl ? String(body.audioUrl).trim().slice(0, 500) : null) : existing.audio_url,
@@ -342,6 +345,42 @@ export function createApp(
       .bind(c.req.param('id'), c.get('user').sub)
       .first()
     return removed ? c.json({ ok: true }) : c.json({ error: 'Not found.' }, 404)
+  })
+
+  // Onedrive token routes
+  app.post('/api/onedrive/token', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
+    if (!body || typeof body !== 'object' || Array.isArray(body))
+      return c.json({ error: 'Invalid body.' }, 400)
+    if (typeof body.access_token !== 'string') return c.json({ error: 'access_token required.' }, 400)
+    const now = Date.now()
+    const expiresAt = body.expires_in != null ? now + Number(body.expires_in) * 1000 : now + 3600 * 1000
+    await c
+      .get('db')
+      .prepare(
+        `INSERT OR REPLACE INTO onedrive_tokens (owner_sub, access_token, refresh_token, expires_at, scope, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(c.get('user').sub, body.access_token, body.refresh_token || null, expiresAt, body.scope || null, now)
+      .run()
+    return c.json({ ok: true })
+  })
+
+  app.get('/api/onedrive/token', async (c) => {
+    const row = await c
+      .get('db')
+      .prepare('SELECT * FROM onedrive_tokens WHERE owner_sub = ?')
+      .bind(c.get('user').sub)
+      .first()
+    return row ? c.json({ ok: true, token: row.access_token, refresh_token: row.refresh_token, expires_at: row.expires_at, scope: row.scope }) : c.json({ ok: false })
+  })
+
+  app.delete('/api/onedrive/token', async (c) => {
+    const removed = await c
+      .get('db')
+      .prepare('DELETE FROM onedrive_tokens WHERE owner_sub = ? RETURNING id')
+      .bind(c.get('user').sub)
+      .first()
+    return removed ? c.json({ ok: true }) : c.json({ ok: false })
   })
 
   app.notFound((c) =>
