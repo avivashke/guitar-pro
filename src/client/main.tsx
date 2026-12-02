@@ -956,13 +956,27 @@ function App() {
               }
             }}>🔗 Connect OneDrive</button>
             <button className="quiet" onClick={async () => {
+              setBusy(true)
+              setError('')
+              setProgress('Connecting to OneDrive...')
               try {
-                const r = await request<{ ok: boolean; message?: string }>('/api/onedrive/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folderId: currentFolder }) })
-                if (r.ok) setError('')
+                const r = await request<{ ok: boolean; imported?: number; importedFiles?: string[]; errors?: string[]; totalFiles?: number }>('/api/onedrive/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folderId: currentFolder }) })
+                if (r.ok) {
+                  setProgress(`Imported ${r.imported || 0} of ${r.totalFiles || 0} files`)
+                  // Refresh songs list
+                  const result = await request<{ songs: Song[] }>('/api/songs')
+                  setSongs(result.songs)
+                  if (r.errors && r.errors.length > 0) {
+                    setError(`Imported ${r.imported} files. Errors: ${r.errors.join(', ')}`)
+                  }
+                }
               } catch (e) {
                 setError(e instanceof Error ? e.message : 'OneDrive import failed')
+              } finally {
+                setBusy(false)
+                setTimeout(() => setProgress(''), 3000)
               }
-            }}>📥 Import from OneDrive</button>
+            }} disabled={busy}>📥 Import from OneDrive</button>
             <button className="quiet" onClick={async () => {
               const name = prompt('Folder name:')
               if (!name) return

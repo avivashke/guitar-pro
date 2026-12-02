@@ -60,7 +60,14 @@ export function ensureSchema(db: D1Database): Promise<void> {
   if (!pending) {
     pending = db
       .batch(schema.map((sql) => db.prepare(sql)))
-      .then(() => undefined)
+      .then(async () => {
+        // Apply schema migrations for existing databases
+        try {
+          await db.prepare('ALTER TABLE songs ADD COLUMN folder_id TEXT').run()
+        } catch (e) {
+          // Column may already exist - ignore
+        }
+      })
       .catch((error) => {
         ready.delete(db)
         throw error

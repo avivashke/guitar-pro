@@ -213,6 +213,24 @@ export function createApp(
     await next()
   })
 
+  // Auth for folder routes is handled in each handler
+
+  app.use('/api/onedrive/*', async (c, next) => {
+    const user = await identify(c)
+    if (!user) return c.json({ error: 'Sign in required.' }, 401)
+    if (!['GET', 'HEAD'].includes(c.req.method)) {
+      const origin = appOrigin(c.req.raw, c.env)
+      if (!isSameOriginRequest(c.req.raw, origin))
+        return c.json({ error: 'Cross-origin request refused.' }, 403)
+    }
+    if (!c.env.DB)
+      return c.json({ error: 'This app is still being set up.' }, 503)
+    await ensureSchema(c.env.DB)
+    c.set('user', user)
+    c.set('db', c.env.DB)
+    await next()
+  })
+
   app.get('/api/songs', async (c) => {
     const result = await c
       .get('db')
@@ -352,6 +370,12 @@ export function createApp(
 
   // Onedrive token routes
   app.post('/api/onedrive/token', async (c) => {
+    const user = await identify(c)
+    if (!user) return c.json({ error: 'Sign in required.' }, 401)
+    if (!c.env.DB) return c.json({ error: 'This app is still being set up.' }, 503)
+    await ensureSchema(c.env.DB)
+    c.set('user', user)
+    c.set('db', c.env.DB)
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
     if (!body || typeof body !== 'object' || Array.isArray(body))
       return c.json({ error: 'Invalid body.' }, 400)
@@ -369,6 +393,12 @@ export function createApp(
   })
 
   app.get('/api/onedrive/token', async (c) => {
+    const user = await identify(c)
+    if (!user) return c.json({ error: 'Sign in required.' }, 401)
+    if (!c.env.DB) return c.json({ error: 'This app is still being set up.' }, 503)
+    await ensureSchema(c.env.DB)
+    c.set('user', user)
+    c.set('db', c.env.DB)
     const row = await c
       .get('db')
       .prepare('SELECT * FROM onedrive_tokens WHERE owner_sub = ?')
@@ -378,6 +408,12 @@ export function createApp(
   })
 
   app.delete('/api/onedrive/token', async (c) => {
+    const user = await identify(c)
+    if (!user) return c.json({ error: 'Sign in required.' }, 401)
+    if (!c.env.DB) return c.json({ error: 'This app is still being set up.' }, 503)
+    await ensureSchema(c.env.DB)
+    c.set('user', user)
+    c.set('db', c.env.DB)
     const removed = await c
       .get('db')
       .prepare('DELETE FROM onedrive_tokens WHERE owner_sub = ? RETURNING id')
@@ -388,15 +424,31 @@ export function createApp(
 
   // Folder routes
   app.get('/api/folders', async (c) => {
-    const rows = await c
-      .get('db')
-      .prepare('SELECT * FROM folders WHERE owner_sub = ? ORDER BY created_at DESC')
-      .bind(c.get('user').sub)
-      .all<{ id: string; name: string; parent_id: string | null; created_at: number; updated_at: number }>()
-    return c.json({ folders: rows.results.map((r) => ({ id: r.id, name: r.name, parentId: r.parent_id, createdAt: r.created_at, updatedAt: r.updated_at })) })
+    try {
+      const user = await identify(c)
+      if (!user) return c.json({ error: 'Sign in required.' }, 401)
+      if (!c.env.DB) return c.json({ error: 'This app is still being set up.' }, 503)
+      await ensureSchema(c.env.DB)
+      c.set('user', user)
+      c.set('db', c.env.DB)
+      const rows = await c
+        .get('db')
+        .prepare('SELECT * FROM folders WHERE owner_sub = ? ORDER BY created_at DESC')
+        .bind(c.get('user').sub)
+        .all<{ id: string; name: string; parent_id: string | null; created_at: number; updated_at: number }>()
+      return c.json({ folders: rows.results.map((r) => ({ id: r.id, name: r.name, parentId: r.parent_id, createdAt: r.created_at, updatedAt: r.updated_at })) })
+    } catch (e) {
+      return c.json({ error: String(e) }, 500)
+    }
   })
 
   app.post('/api/folders', async (c) => {
+    const user = await identify(c)
+    if (!user) return c.json({ error: 'Sign in required.' }, 401)
+    if (!c.env.DB) return c.json({ error: 'This app is still being set up.' }, 503)
+    await ensureSchema(c.env.DB)
+    c.set('user', user)
+    c.set('db', c.env.DB)
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
     if (!body || typeof body !== 'object' || Array.isArray(body))
       return c.json({ error: 'Invalid body.' }, 400)
@@ -423,6 +475,12 @@ export function createApp(
   })
 
   app.delete('/api/folders/:id', async (c) => {
+    const user = await identify(c)
+    if (!user) return c.json({ error: 'Sign in required.' }, 401)
+    if (!c.env.DB) return c.json({ error: 'This app is still being set up.' }, 503)
+    await ensureSchema(c.env.DB)
+    c.set('user', user)
+    c.set('db', c.env.DB)
     const id = c.req.param('id')
     const existing = await c
       .get('db')
@@ -453,6 +511,12 @@ export function createApp(
   })
 
   app.patch('/api/folders/:id', async (c) => {
+    const user = await identify(c)
+    if (!user) return c.json({ error: 'Sign in required.' }, 401)
+    if (!c.env.DB) return c.json({ error: 'This app is still being set up.' }, 503)
+    await ensureSchema(c.env.DB)
+    c.set('user', user)
+    c.set('db', c.env.DB)
     const id = c.req.param('id')
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
     if (!body || typeof body !== 'object' || Array.isArray(body))
@@ -475,6 +539,12 @@ export function createApp(
   })
 
   app.get('/api/folders/:id/songs', async (c) => {
+    const user = await identify(c)
+    if (!user) return c.json({ error: 'Sign in required.' }, 401)
+    if (!c.env.DB) return c.json({ error: 'This app is still being set up.' }, 503)
+    await ensureSchema(c.env.DB)
+    c.set('user', user)
+    c.set('db', c.env.DB)
     const id = c.req.param('id')
     const rows = await c
       .get('db')
@@ -486,6 +556,12 @@ export function createApp(
 
   // Onedrive import endpoint - fetch songs from OneDrive
   app.post('/api/onedrive/import', async (c) => {
+    const user = await identify(c)
+    if (!user) return c.json({ error: 'Sign in required.' }, 401)
+    if (!c.env.DB) return c.json({ error: 'This app is still being set up.' }, 503)
+    await ensureSchema(c.env.DB)
+    c.set('user', user)
+    c.set('db', c.env.DB)
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
     if (!body || typeof body !== 'object' || Array.isArray(body))
       return c.json({ error: 'Invalid body.' }, 400)
@@ -497,12 +573,129 @@ export function createApp(
       .bind(body.folderId, c.get('user').sub)
       .first()
     if (!folder) return c.json({ error: 'Folder not found or access denied.' }, 403)
-    // In a full implementation, this would use the OneDrive SDK/API to list files
-    // For now, return a structure the frontend can use
-    return c.json({
-      ok: true,
-      message: 'OneDrive import endpoint ready - integrate OneDrive SDK for file listing'
-    })
+
+    // Get stored OneDrive token
+    const tokenRow = await c
+      .get('db')
+      .prepare('SELECT * FROM onedrive_tokens WHERE owner_sub = ?')
+      .bind(c.get('user').sub)
+      .first<{ access_token: string; expires_at: number }>()
+    if (!tokenRow) return c.json({ error: 'OneDrive not connected. Please connect first.' }, 400)
+    if (Date.now() > tokenRow.expires_at) return c.json({ error: 'OneDrive token expired. Please reconnect.' }, 400)
+
+    const accessToken = tokenRow.access_token
+    const importedSongs: string[] = []
+    const errors: string[] = []
+
+    try {
+      // List files in the OneDrive root (or a specified folder)
+      const drivePath = body.path ? String(body.path) : '/me/drive/root/children'
+      const listUrl = `https://graph.microsoft.com/v1.0${drivePath}`
+      const listRes = await fetch(listUrl, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      })
+      if (!listRes.ok) {
+        const errText = await listRes.text()
+        return c.json({ error: `OneDrive API error: ${listRes.status} ${errText}` }, 500)
+      }
+      const listData = await listRes.json() as { value?: { id: string; name: string; file?: { mimeType: string }; size?: number }[] }
+      const files = listData.value || []
+
+      // Supported file types for song import
+      const supportedExtensions = ['.txt', '.md', '.chordpro', '.cho', '.crd', '.pro', '.docx', '.pdf']
+
+      for (const file of files) {
+        const ext = '.' + file.name.split('.').pop()?.toLowerCase()
+        if (!supportedExtensions.includes(ext)) continue
+        if (!file.file) continue
+
+        try {
+          // Get file content download URL
+          const contentRes = await fetch(`https://graph.microsoft.com/v1.0/me/drive/items/${file.id}/content`, {
+            headers: { Authorization: `Bearer ${accessToken}` },
+          })
+          if (!contentRes.ok) {
+            errors.push(`${file.name}: Failed to download (${contentRes.status})`)
+            continue
+          }
+
+          let text = ''
+          const contentType = contentRes.headers.get('content-type') || ''
+
+          if (ext === '.docx') {
+            // For DOCX, we'd need to parse it server-side
+            // For now, skip binary files that need special parsing
+            errors.push(`${file.name}: DOCX parsing requires client-side processing`)
+            continue
+          } else if (ext === '.pdf') {
+            errors.push(`${file.name}: PDF parsing requires client-side processing`)
+            continue
+          } else {
+            text = await contentRes.text()
+          }
+
+          if (!text.trim()) {
+            errors.push(`${file.name}: Empty file`)
+            continue
+          }
+
+          // Create song from file content
+          const now = Date.now()
+          const song = {
+            id: crypto.randomUUID(),
+            ownerSub: c.get('user').sub,
+            title: file.name.replace(/\.[^.]+$/, '').trim().slice(0, 200),
+            body: text.slice(0, 200000),
+            source: 'onedrive',
+            sourceUrl: `onedrive://${file.id}`,
+            folderId: body.folderId,
+            createdAt: now,
+            updatedAt: now,
+          }
+
+          await c
+            .get('db')
+            .prepare(
+              `INSERT INTO songs (id, owner_sub, title, artist, key, capo, bpm, time_signature, body, lyrics, source, source_url, audio_url, youtube_id, folder_id, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            )
+            .bind(
+              song.id,
+              song.ownerSub,
+              song.title,
+              null,
+              null,
+              null,
+              null,
+              null,
+              song.body,
+              null,
+              song.source,
+              song.sourceUrl,
+              null,
+              null,
+              song.folderId,
+              now,
+              now,
+            )
+            .run()
+
+          importedSongs.push(file.name)
+        } catch (fileErr) {
+          errors.push(`${file.name}: ${String(fileErr)}`)
+        }
+      }
+
+      return c.json({
+        ok: true,
+        imported: importedSongs.length,
+        importedFiles: importedSongs,
+        errors: errors.length > 0 ? errors : undefined,
+        totalFiles: files.length,
+      })
+    } catch (e) {
+      return c.json({ error: `OneDrive import failed: ${String(e)}` }, 500)
+    }
   })
 
   app.notFound((c) =>
