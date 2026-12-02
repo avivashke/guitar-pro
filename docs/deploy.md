@@ -1,0 +1,153 @@
+# Deploying Guitar Pro directly to your own Cloudflare account
+
+This project is a Cloudflare Worker (Hono API) that serves a Vite/React SPA from
+Workers Assets, with a D1 database bound as `DB`. You do **not** need Freebuff
+Sites to run it — you can deploy it to your own Cloudflare account with Wrangler.
+
+Two configs exist on purpose:
+
+| File | Used by | Purpose |
+| --- | --- | --- |
+| `wrangler.jsonc` | `@cloudflare/vite-plugin` (dev + `bun run build`) | Builds `src/worker/index.ts` into `dist/web_app/index.js` and renders the SPA into `dist/client`. |
+| `wrangler.deploy.jsonc` | `wrangler deploy` (direct deploy) | Consumes the build output (`dist/`), attaches `DB` + `ASSETS`, applies `migrations/`. |
+
+The build is unchanged; the direct-deploy config only points at the already-built
+artifacts and is marked `no_bundle: true`.
+
+## Prerequisites
+
+- Node 20+ and Bun, or just Bun.
+- A Cloudflare account.
+- `wrangler` (installed locally as a dev dependency; run it with `bunx wrangler`
+  or `npx wrangler`).
+
+## 1. Log in to Cloudflare
+
+```sh
+bunx wrangler login
+```
+
+For CI, instead create an API token with **Workers Scripts: Edit** and
+**D1: Edit** permissions, and export:
+
+```sh
+export CLOUDFLARE_API_TOKEN=...      # never commit this
+export CLOUDFLARE_ACCOUNT_ID=...
+```
+
+## 2. Create the D1 database
+
+```sh
+bunx wrangler d1 create guitar-pro
+```
+
+Copy the printed `database_id` (a UUID) into `wrangler.deploy.jsonc`:
+
+```jsonc
+"d1_databases": [
+  {
+    "binding": "DB",
+    "database_name": "guitar-pro",
+    "database_id": "<paste-the-id-here>",
+    "migrations_dir": "./migrations"
+  }
+]
+```
+
+The id is not a secret, but it is account-specific, so it lives only in this file.
+
+## 3. Apply migrations
+
+The schema lives in `migrations/0001_init.sql`. Apply it to the remote database:
+
+```sh
+bunx wrangler d1 migrations apply DB --remote --config wrangler.deploy.jsonc
+```
+
+`wrangler` records applied migrations in a `d1_migrations` table, so re-running is
+safe. The Worker also calls an idempotent `ensureSchema()` on first write, so a
+clean deploy still works even if you forget this step — but running the migration
+first is the recommended, documented path.
+
+To try the schema against a local SQLite first:
+
+```sh
+bunx wrangler d1 migrations apply DB --local --config wrangler.deploy.jsonc
+```
+
+## 4. Build and deploy
+
+```sh
+bun run build            # produces dist/web_app/index.js and dist/client
+bun run deploy:dry-run   # optional: validates the upload without an account
+bun run deploy:cf        # build + real deploy
+```
+
+`bun run deploy:cf` runs `wrangler deploy --config wrangler.deploy.jsonc`. On
+success Wrangler prints the Worker URL, typically
+`https://guitar-pro.<your-subdomain>.workers.dev`.
+
+Verify:
+
+```sh
+curl -s https://guitar-pro.<your-subdomain>.workers.dev/api/health
+# {"ok":true}
+```
+
+## 5. Optional: Freebuff sign-in
+
+The library (saving/listing songs) uses Sign in with Freebuff. It needs an OIDC
+client whose allowed callback is `<APP_ORIGIN>/auth/freebuff/callback`. Set the
+following as Worker **variables/secrets** (names from `.env.example`):
+
+| Name | Kind | Example |
+| --- | --- | --- |
+| `FREEBUFF_CLIENT_ID` | secret | the OIDC client id |
+| `FREEBUFF_ISSUER` | var | `https://freebuff.com/oidc` |
+| `APP_ORIGIN` | var | `https://guitar-pro.<subdomain>.workers.dev` |
+
+```sh
+bunx wrangler secret put FREEBUFF_CLIENT_ID --config wrangler.deploy.jsonc
+bunx wrangler secret put FREEBUFF_ISSUER   --config wrangler.deploy.jsonc
+bunx wrangler secret put APP_ORIGIN        --config wrangler.deploy.jsonc
+```
+
+If you do **not** set these, the app still runs: web search, document import
+(PDF/DOCX/TXT/MD), chord sheets, the chord modal, and play-along all work. Only
+"saving to the library" is disabled (the UI shows "Sign in to save songs" and no
+sign-in link).
+
+`APP_ORIGIN` must be the exact canonical origin; it is never derived from the
+request `Host` header.
+
+## 6. Custom domain
+
+In the Cloudflare dashboard: **Workers & Pages → guitar-pro → Settings → Domains
+& Routes → Add custom domain**, or add to `wrangler.deploy.jsonc`:
+
+```jsonc
+"routes": [{ "pattern": "guitar.example.com", "custom_domain": true }]
+```
+
+Then set `APP_ORIGIN` to the custom domain and re-deploy.
+
+## 7. Deploy from GitHub Actions
+
+`.github/workflows/deploy-cloudflare.yml` is a manual workflow
+(`workflow_dispatch`). Before running it:
+
+1. Add repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+2. Put the real `database_id` in `wrangler.deploy.jsonc`.
+3. Actions tab → **Deploy to Cloudflare** → **Run workflow**.
+
+The workflow builds, applies migrations, then deploys.
+
+## Layout reference
+
+```
+wrangler.jsonc          # vite plugin / local dev
+wrangler.deploy.jsonc   # direct Cloudflare deploy
+migrations/0001_init.sql
+dist/web_app/index.js   # built Worker (no_bundle entry)
+dist/client/            # built SPA assets
+```

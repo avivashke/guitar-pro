@@ -1,7 +1,23 @@
-# Web app
+# Guitar Pro
 
-A small app with accounts and saved data, ready to become your own product.
-The example workspace lets each user create, edit and delete private notes.
+Learn a song from a document or the web: import PDF/DOCX/TXT/MD, search and
+import chord sheets, click any chord for fingering/voicings/theory, and practise
+with a generated play-along chord timeline.
+
+- React + Vite single-page app served by a Hono Cloudflare Worker.
+- D1 database (binding `DB`) for the saved song library.
+- Sign in with Freebuff for per-user libraries (optional; the app is read-only
+  without it).
+
+## Deploy to your own Cloudflare account
+
+See **[docs/deploy.md](docs/deploy.md)** for the full walkthrough: create the D1
+database, apply `migrations/`, set variables/secrets, build, and deploy with
+`bun run deploy:cf` or the GitHub Actions workflow
+(`.github/workflows/deploy-cloudflare.yml`).
+
+The direct-deploy config is `wrangler.deploy.jsonc`; `wrangler.jsonc` is only for
+local dev and the Vite build.
 
 ## Start and check
 
