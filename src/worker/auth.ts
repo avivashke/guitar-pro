@@ -58,9 +58,10 @@ export async function currentUser(
     : null
 }
 
-export function appOrigin(request: Request, env: Env): string | null {
-  return (
-    env.APP_ORIGIN ||
-    (isLocalPreview(request, env) ? new URL(request.url).origin : null)
-  )
+// The canonical origin, when configured, is what OIDC and the CSRF check use.
+// Without auth configured there is no canonical origin to compare against, so the
+// request's own origin is used: a cross-site POST still carries a foreign Origin
+// header and is refused, which is the protection that matters here.
+export function appOrigin(request: Request, env: Env): string {
+  return env.APP_ORIGIN || new URL(request.url).origin
 }

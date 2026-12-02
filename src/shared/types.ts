@@ -43,6 +43,6 @@ export type ChordInfo = {
 
 export type Session = {
   user: { sub: string; name?: string; email?: string } | null
-  mode: 'local' | 'freebuff' | 'setup'
+  mode: 'local' | 'freebuff' | 'guest' | 'setup'
   database: boolean
 }

@@ -1,5 +1,25 @@
 # Deploying Guitar Pro directly to your own Cloudflare account
 
+## Current live deployment
+
+| | |
+| --- | --- |
+| URL | https://guitar-pro.avivashke95.workers.dev |
+| Worker | `guitar-pro` |
+| D1 | `guitar-pro`, `9630852d-8f05-4abc-a9ec-8cd4668b89be`, region WEUR, binding `DB` |
+| Sign-in | not configured — the app runs in guest mode |
+
+This is the production site, in the owner's Cloudflare account. The Freebuff
+Sites deployment (`*.freebuff.site`) is an older preview of the same client and
+is **not** the live site.
+
+Without `FREEBUFF_CLIENT_ID`/`APP_ORIGIN` the Worker serves every API route in
+**guest mode**: `/api/session` returns `mode: "guest"`, and `/api/songs*` works
+against D1 with one owner per browser, identified by an HttpOnly `gp_guest`
+cookie. Saving, editing and deleting therefore work with no sign-in; the library
+just does not follow you to another browser. Cross-origin writes are still
+refused.
+
 This project is a Cloudflare Worker (Hono API) that serves a Vite/React SPA from
 Workers Assets, with a D1 database bound as `DB`. You do **not** need Freebuff
 Sites to run it — you can deploy it to your own Cloudflare account with Wrangler.
@@ -112,10 +132,10 @@ bunx wrangler secret put FREEBUFF_ISSUER   --config wrangler.deploy.jsonc
 bunx wrangler secret put APP_ORIGIN        --config wrangler.deploy.jsonc
 ```
 
-If you do **not** set these, the app still runs: web search, document import
-(PDF/DOCX/TXT/MD), chord sheets, the chord modal, and play-along all work. Only
-"saving to the library" is disabled (the UI shows "Sign in to save songs" and no
-sign-in link).
+If you do **not** set these, the app still runs everything: web search, document
+import (PDF/DOCX/TXT/MD), chord sheets, the chord modal, play-along, and the
+saved-song library — the library is per browser (guest mode) instead of per
+account, and the header shows a "Guest mode" badge.
 
 `APP_ORIGIN` must be the exact canonical origin; it is never derived from the
 request `Host` header.

@@ -191,3 +191,71 @@ test('missing database reports setup and local preview identity never activates 
     await currentUser(new Request('http://localhost:5000/'), {} as Env),
   ).toMatchObject({ sub: 'local-preview' })
 })
+
+test('guest mode gives each browser its own library without an auth provider', async () => {
+  const guestApp = createApp(async () => null, { guestMode: true })
+  const start = async () => {
+    const response = await guestApp.request(
+      'https://app.example.test/api/session',
+      {},
+      env,
+    )
+    const cookie = (response.headers.get('set-cookie') || '').split(';')[0]!
+    expect(cookie).toMatch(/^gp_guest=[0-9a-f-]{36}$/i)
+    expect(await response.json()).toMatchObject({ mode: 'guest', database: true })
+    return cookie
+  }
+  const alice = await start()
+  const bob = await start()
+  expect(alice).not.toBe(bob)
+
+  const created = await guestApp.request(
+    'https://app.example.test/api/songs',
+    {
+      method: 'POST',
+      headers: {
+        Cookie: alice,
+        Origin: 'https://app.example.test',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ title: 'Guest song', body: 'G D Am' }),
+    },
+    env,
+  )
+  expect(created.status).toBe(201)
+  const { song } = (await created.json()) as { song: { id: string } }
+
+  const mine = await guestApp.request(
+    'https://app.example.test/api/songs',
+    { headers: { Cookie: alice } },
+    env,
+  )
+  expect(
+    ((await mine.json()) as { songs: { id: string }[] }).songs.map((s) => s.id),
+  ).toContain(song.id)
+  const others = await guestApp.request(
+    'https://app.example.test/api/songs',
+    { headers: { Cookie: bob } },
+    env,
+  )
+  expect(((await others.json()) as { songs: unknown[] }).songs).toHaveLength(0)
+
+  // A cross-site write is still refused in guest mode.
+  expect(
+    (
+      await guestApp.request(
+        'https://app.example.test/api/songs',
+        {
+          method: 'POST',
+          headers: {
+            Cookie: alice,
+            Origin: 'https://foreign.example',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ title: 'x', body: 'y' }),
+        },
+        env,
+      )
+    ).status,
+  ).toBe(403)
+})

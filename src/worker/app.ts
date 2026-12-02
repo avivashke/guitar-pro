@@ -1,7 +1,8 @@
 import { isSameOriginRequest } from '@freebuff/auth'
 import type { FreebuffUser } from '@freebuff/auth'
-import { Hono, type Handler } from 'hono'
+import { Hono, type Context, type Handler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import { getCookie, setCookie } from 'hono/cookie'
 import { appOrigin, currentUser, isLocalPreview, type Env } from './auth'
 import { ensureSchema, mapSong, type SongRow } from './db'
 
@@ -11,7 +12,62 @@ type AppContext = {
 }
 type Authenticate = (request: Request, env: Env) => Promise<FreebuffUser | null>
 
-export function createApp(authenticate: Authenticate = currentUser) {
+const ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  hellip: '…',
+  mdash: '—',
+  ndash: '–',
+  lsquo: '‘',
+  rsquo: '’',
+  ldquo: '“',
+  rdquo: '”',
+}
+
+// Imported pages carry HTML entities in titles and lyrics; decode them once on the
+// server so the saved chord sheet shows real characters instead of "&#039;".
+function decodeEntities(input: string): string {
+  return input
+    .replace(/&#(\d+);/g, (_m, dec: string) =>
+      String.fromCodePoint(Number(dec)),
+    )
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex: string) =>
+      String.fromCodePoint(parseInt(hex, 16)),
+    )
+    .replace(/&([a-z]+);/gi, (m, name: string) => ENTITIES[name.toLowerCase()] ?? m)
+}
+
+const GUEST_COOKIE = 'gp_guest'
+const GUEST_ID = /^[0-9a-f-]{36}$/i
+
+// Without an auth provider there is still a usable library: one owner per browser,
+// identified by an HttpOnly cookie. It is a fallback for the default auth path only;
+// injected authenticators (tests) keep the strict 401 behaviour.
+export function createApp(
+  authenticate: Authenticate = currentUser,
+  { guestMode = authenticate === currentUser }: { guestMode?: boolean } = {},
+) {
+  const guest = (c: Context<AppContext>): FreebuffUser => {
+    const existing = getCookie(c, GUEST_COOKIE)
+    if (existing && GUEST_ID.test(existing))
+      return { sub: `guest:${existing}`, name: 'Guest' }
+    const id = crypto.randomUUID()
+    setCookie(c, GUEST_COOKIE, id, {
+      httpOnly: true,
+      sameSite: 'Lax',
+      path: '/',
+      secure: new URL(c.req.url).protocol === 'https:',
+      maxAge: 60 * 60 * 24 * 365,
+    })
+    return { sub: `guest:${id}`, name: 'Guest' }
+  }
+  const identify = async (c: Context<AppContext>): Promise<FreebuffUser | null> =>
+    (await authenticate(c.req.raw, c.env)) ?? (guestMode ? guest(c) : null)
+
   const app = new Hono<AppContext>()
   app.get('/api/health', (c) => c.json({ ok: true }))
   app.use('/api/*', async (c, next) => {
@@ -26,17 +82,20 @@ export function createApp(authenticate: Authenticate = currentUser) {
     }),
   )
 
-  app.get('/api/session', async (c) =>
-    c.json({
-      user: await authenticate(c.req.raw, c.env),
+  app.get('/api/session', async (c) => {
+    const user = await identify(c)
+    return c.json({
+      user,
       mode: isLocalPreview(c.req.raw, c.env)
         ? 'local'
         : c.env.FREEBUFF_CLIENT_ID && c.env.APP_ORIGIN
           ? 'freebuff'
-          : 'setup',
+          : user?.sub.startsWith('guest:')
+            ? 'guest'
+            : 'setup',
       database: Boolean(c.env.DB),
-    }),
-  )
+    })
+  })
 
   // Public search proxy (no auth required, but origin-checked on mutations only)
   app.get('/api/search', async (c) => {
@@ -126,7 +185,12 @@ export function createApp(authenticate: Authenticate = currentUser) {
           .replace(/&gt;/g, '>')
           .replace(/\n{3,}/g, '\n\n')
       }
-      return c.json({ title, text: text.trim().slice(0, 200000) })
+      return c.json({
+        title: decodeEntities(title)
+          .replace(/\s*@\s*Ultimate-Guitar\.Com\s*$/i, '')
+          .trim(),
+        text: decodeEntities(text).trim().slice(0, 200000),
+      })
     } catch (e) {
       return c.json({ error: String(e) }, 500)
     }
@@ -134,11 +198,11 @@ export function createApp(authenticate: Authenticate = currentUser) {
 
   // Authenticated song routes
   app.use('/api/songs/*', async (c, next) => {
-    const user = await authenticate(c.req.raw, c.env)
+    const user = await identify(c)
     if (!user) return c.json({ error: 'Sign in required.' }, 401)
     if (!['GET', 'HEAD'].includes(c.req.method)) {
       const origin = appOrigin(c.req.raw, c.env)
-      if (!origin || !isSameOriginRequest(c.req.raw, origin))
+      if (!isSameOriginRequest(c.req.raw, origin))
         return c.json({ error: 'Cross-origin request refused.' }, 403)
     }
     if (!c.env.DB)

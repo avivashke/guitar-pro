@@ -610,6 +610,7 @@ function App() {
         </nav>
         <div className="account">
           {session?.mode === 'local' ? <span className="badge">Local preview</span> :
+            session?.mode === 'guest' ? <span className="badge">Guest mode</span> :
             session?.user ? (
               <>
                 <span>{session.user.name || session.user.email || 'Signed in'}</span>
@@ -622,6 +623,7 @@ function App() {
       </header>
 
       {session?.mode === 'local' && <p className="notice">Local preview mode. Publish to use Freebuff accounts.</p>}
+      {session?.mode === 'guest' && <p className="notice">Guest mode — your songs are saved for this browser only.</p>}
       {session && !enabled && <p className="notice">{session.mode === 'setup' || !session.database ? 'App still being set up.' : 'Sign in to save songs.'}</p>}
       {error && <p role="alert" className="error">{error}</p>}
 

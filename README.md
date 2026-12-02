@@ -6,8 +6,30 @@ with a generated play-along chord timeline.
 
 - React + Vite single-page app served by a Hono Cloudflare Worker.
 - D1 database (binding `DB`) for the saved song library.
-- Sign in with Freebuff for per-user libraries (optional; the app is read-only
-  without it).
+- Sign in with Freebuff for per-user libraries (optional). Without an auth
+  provider the app runs in **guest mode**: each browser gets its own library,
+  keyed by an HttpOnly `gp_guest` cookie, so saving/importing still works.
+
+## Live site
+
+| | |
+| --- | --- |
+| URL | **https://guitar-pro.avivashke95.workers.dev** |
+| Worker | `guitar-pro` (account `avivashke95@gmail.com`) |
+| Database | D1 `guitar-pro`, region WEUR, binding `DB` |
+| Auth | none configured → guest mode (per-browser library) |
+
+This is the deployment in the owner's own Cloudflare account. A Freebuff
+`*.freebuff.site` deployment is a separate, older **preview** of the client and
+is **not** the live site; do not treat its URL as production.
+
+Smoke checks against production:
+
+```sh
+curl -s https://guitar-pro.avivashke95.workers.dev/api/health         # {"ok":true}
+curl -s 'https://guitar-pro.avivashke95.workers.dev/api/search?q=let+it+be'
+curl -s https://guitar-pro.avivashke95.workers.dev/api/session       # mode: "guest"
+```
 
 ## Deploy to your own Cloudflare account
 
