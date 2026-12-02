@@ -4,6 +4,13 @@ Learn a song from a document or the web: import PDF/DOCX/TXT/MD, search and
 import chord sheets, click any chord for fingering/voicings/theory, and practise
 with a generated play-along chord timeline.
 
+Uploads are normalised before they become a song (`src/client/import.ts`): PDF text
+is regrouped from pdf.js items back into lines with their original columns,
+"chord above the lyric" pages are folded into inline ChordPro chords, `[ch]`/`[tab]`
+markup is converted, page numbers and running noise are dropped, and section
+labels (`Verse 1`, `[Chorus]`, `A1`) become styled headings — so every chord in an
+uploaded sheet is clickable.
+
 It also ships a built-in jazz repertoire (`src/client/jazz.ts`) — 43 lead-sheet
 charts with changes only, no lyrics: 17 bossa nova/samba pieces (Jobim, Marcos
 Valle, Bonfá, Menescal, Baden Powell), 17 American songbook standards and 9

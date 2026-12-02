@@ -16,6 +16,7 @@ import {
 } from './chords'
 import type { Song, Session } from '../shared/types'
 import { JAZZ_SONGS, JAZZ_CATEGORIES, type JazzCategory } from './jazz'
+import { normalizeChordSheet, pdfItemsToText, isSectionLabel, isChordLine } from './import'
 import './style.css'
 
 try {
@@ -295,9 +296,12 @@ function ChordSheet({ text, onChordClick }: { text: string; onChordClick: (c: st
           )
         }
         // detect chord-only line
-        const tokens = line.trim().split(/\s+/)
-        const isChordLine = tokens.length > 0 && tokens.every((t) => /^[A-G][#b]?(m|min|maj|dim|aug|sus|add)?[0-9]*(\/[A-G][#b]?)?$/.test(t) && t.length > 0) && line.trim().length > 0
-        if (isChordLine) {
+        if (isChordLine(line)) {
+          const tokens = line
+            .trim()
+            .split(/\s+/)
+            .map((t) => t.replace(/^[|:]+|[|:]+$/g, ''))
+            .filter((t) => t && t !== '|')
           return (
             <div key={idx} className="chord-line">
               {tokens.map((t, i) => (
@@ -305,6 +309,9 @@ function ChordSheet({ text, onChordClick }: { text: string; onChordClick: (c: st
               ))}
             </div>
           )
+        }
+        if (isSectionLabel(line)) {
+          return <div key={idx} className="sheet-section">{line.trim()}</div>
         }
         return <div key={idx} className="lyric-line">{line || '\u00A0'}</div>
       })}
@@ -331,6 +338,7 @@ function App() {
   const [transpose, setTranspose] = useState(0)
   const [capo, setCapo] = useState(0)
   const [uploadText, setUploadText] = useState('')
+  const [uploadRaw, setUploadRaw] = useState('')
   const [uploadName, setUploadName] = useState('')
   const [compareUrl, setCompareUrl] = useState('')
   const [fetchedText, setFetchedText] = useState('')
@@ -494,22 +502,27 @@ function App() {
     setUploadName(file.name)
     try {
       let text = ''
-      if (file.name.toLowerCase().endsWith('.pdf')) {
+      const name = file.name.toLowerCase()
+      if (name.endsWith('.pdf')) {
         const buf = await file.arrayBuffer()
         const pdf = await pdfjsLib.getDocument({ data: buf }).promise
+        const pages: string[] = []
         for (let i = 1; i <= pdf.numPages; i++) {
           const page = await pdf.getPage(i)
           const content = await page.getTextContent()
-          text += content.items.map((it: any) => it.str).join(' ') + '\n'
+          pages.push(pdfItemsToText(content.items as any))
         }
-      } else if (file.name.toLowerCase().endsWith('.docx')) {
+        text = pages.join('\n\n')
+      } else if (name.endsWith('.docx') || name.endsWith('.doc')) {
         const buf = await file.arrayBuffer()
         const r = await mammoth.extractRawText({ arrayBuffer: buf })
         text = r.value
       } else {
         text = await file.text()
       }
-      setUploadText(text)
+      // Keep the original around so the user can compare, but show the cleaned sheet.
+      setUploadRaw(text)
+      setUploadText(normalizeChordSheet(text))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Parse failed')
     } finally {
@@ -518,13 +531,29 @@ function App() {
   }
 
   function makeSongFromUpload() {
-    if (!uploadText.trim()) return
-    const chords = extractChords(uploadText)
-    const titleGuess = uploadName.replace(/\.[^.]+$/, '') || 'Uploaded song'
+    const body = normalizeChordSheet(uploadText)
+    if (!body.trim()) return
+    // Most sheets open with the song title; fall back to the file name.
+    const fromFile =
+      uploadName
+        .replace(/\.[^.]+$/, '')
+        .replace(/[_-]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim() || 'Uploaded song'
+    const firstLine = body
+      .split('\n')
+      .map((l) => l.trim())
+      .find((l) => l && !l.includes('['))
+    const looksLikeTitle =
+      firstLine &&
+      firstLine.length <= 70 &&
+      !isSectionLabel(firstLine) &&
+      !/^[|\d\s]+$/.test(firstLine)
+    const titleGuess = (looksLikeTitle ? firstLine : fromFile).slice(0, 120)
     const song: Song = {
       id: 'tmp-' + Date.now(),
       title: titleGuess,
-      body: uploadText,
+      body,
       source: 'upload',
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -726,16 +755,30 @@ function App() {
           <div className="intro">
             <span className="eyebrow">Upload</span>
             <h1>Import a document</h1>
-            <p>PDF, DOCX, TXT, MD. We'll extract text and build a chord sheet.</p>
+            <p>
+              PDF, DOCX, TXT, MD. We rebuild the layout, convert “chord above the lyric”
+              into inline chords and clean page noise, so every chord in the result is
+              clickable.
+            </p>
           </div>
           <input type="file" accept=".pdf,.docx,.txt,.md,.text" onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])} />
           {busy && <p>Parsing…</p>}
           {uploadText && (
             <>
+              <p className="muted">
+                {extractChords(uploadText).length} chords · {uploadText.split('\n').length} lines ·
+                every chord below opens its fingering
+              </p>
               <textarea value={uploadText} onChange={(e) => setUploadText(e.target.value)} rows={16} style={{ width: '100%', marginTop: 12 }} />
               <div style={{ marginTop: 8 }}>
                 <button onClick={makeSongFromUpload}>Create song from this</button>
               </div>
+              {uploadRaw && uploadRaw !== uploadText && (
+                <details className="raw-text">
+                  <summary>Original extracted text</summary>
+                  <pre className="theory">{uploadRaw.slice(0, 4000)}</pre>
+                </details>
+              )}
             </>
           )}
           <div style={{ marginTop: 24 }}>
