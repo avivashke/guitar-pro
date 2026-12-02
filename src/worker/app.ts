@@ -228,7 +228,7 @@ export function createApp(
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
     if (!body || typeof body !== 'object' || Array.isArray(body))
       return c.json({ error: 'Invalid body.' }, 400)
-    const allowed = new Set(['title','artist','key','capo','bpm','timeSignature','body','lyrics','source','sourceUrl','audioUrl','youtubeId'])
+    const allowed = new Set(['title','artist','key','capo','bpm','timeSignature','body','lyrics','source','sourceUrl','audioUrl','youtubeId','folderId'])
     if (Object.keys(body).some((k) => !allowed.has(k)))
       return c.json({ error: 'Invalid field.' }, 400)
     if (typeof body.title !== 'string') return c.json({ error: 'Invalid title.' }, 400)
@@ -255,14 +255,15 @@ export function createApp(
       audioUrl: body.audioUrl ? String(body.audioUrl).trim().slice(0, 500) : undefined,
       youtubeId: body.youtubeId ? String(body.youtubeId).trim().slice(0, 50) : undefined,
       lyrics: body.lyrics !== undefined ? body.lyrics : undefined,
+      folderId: body.folderId !== undefined ? body.folderId : undefined,
       createdAt: now,
       updatedAt: now,
     }
     await c
       .get('db')
       .prepare(
-        `INSERT INTO songs (id, owner_sub, title, artist, key, capo, bpm, time_signature, body, lyrics, source, source_url, audio_url, youtube_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO songs (id, owner_sub, title, artist, key, capo, bpm, time_signature, body, lyrics, source, source_url, audio_url, youtube_id, folder_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         song.id,
@@ -279,6 +280,7 @@ export function createApp(
         song.sourceUrl ?? null,
         song.audioUrl ?? null,
         song.youtubeId ?? null,
+        song.folderId ?? null,
         now,
         now,
       )
@@ -314,7 +316,7 @@ export function createApp(
     const row = await c
       .get('db')
       .prepare(
-        `UPDATE songs SET title=?, artist=?, key=?, capo=?, bpm=?, time_signature=?, body=?, lyrics=?, source=?, source_url=?, audio_url=?, youtube_id=?, updated_at=? WHERE id=? AND owner_sub=? RETURNING *`,
+        `UPDATE songs SET title=?, artist=?, key=?, capo=?, bpm=?, time_signature=?, body=?, lyrics=?, source=?, source_url=?, audio_url=?, youtube_id=?, folder_id=?, updated_at=? WHERE id=? AND owner_sub=? RETURNING *`,
       )
       .bind(
         title,
@@ -329,6 +331,7 @@ export function createApp(
         body.sourceUrl !== undefined ? (body.sourceUrl ? String(body.sourceUrl).trim().slice(0, 500) : null) : existing.source_url,
         body.audioUrl !== undefined ? (body.audioUrl ? String(body.audioUrl).trim().slice(0, 500) : null) : existing.audio_url,
         body.youtubeId !== undefined ? (body.youtubeId ? String(body.youtubeId).trim().slice(0, 50) : null) : existing.youtube_id,
+        body.folderId !== undefined ? body.folderId : existing.folder_id,
         now,
         id,
         c.get('user').sub,
@@ -381,6 +384,125 @@ export function createApp(
       .bind(c.get('user').sub)
       .first()
     return removed ? c.json({ ok: true }) : c.json({ ok: false })
+  })
+
+  // Folder routes
+  app.get('/api/folders', async (c) => {
+    const rows = await c
+      .get('db')
+      .prepare('SELECT * FROM folders WHERE owner_sub = ? ORDER BY created_at DESC')
+      .bind(c.get('user').sub)
+      .all<{ id: string; name: string; parent_id: string | null; created_at: number; updated_at: number }>()
+    return c.json({ folders: rows.results.map((r) => ({ id: r.id, name: r.name, parentId: r.parent_id, createdAt: r.created_at, updatedAt: r.updated_at })) })
+  })
+
+  app.post('/api/folders', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
+    if (!body || typeof body !== 'object' || Array.isArray(body))
+      return c.json({ error: 'Invalid body.' }, 400)
+    if (typeof body.name !== 'string') return c.json({ error: 'Name required.' }, 400)
+    const name = body.name.trim().slice(0, 100)
+    if (!name) return c.json({ error: 'Name required.' }, 400)
+    const now = Date.now()
+    const folder = {
+      id: crypto.randomUUID(),
+      ownerSub: c.get('user').sub,
+      name,
+      parentId: body.parentId || null,
+      createdAt: now,
+      updatedAt: now,
+    }
+    await c
+      .get('db')
+      .prepare(
+        `INSERT INTO folders (id, owner_sub, name, parent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(folder.id, folder.ownerSub, folder.name, folder.parentId, folder.createdAt, folder.updatedAt)
+      .run()
+    return c.json({ ok: true, folder }, 201)
+  })
+
+  app.delete('/api/folders/:id', async (c) => {
+    const id = c.req.param('id')
+    const existing = await c
+      .get('db')
+      .prepare('SELECT * FROM folders WHERE id = ? AND owner_sub = ?')
+      .bind(id, c.get('user').sub)
+      .first()
+    if (!existing) return c.json({ error: 'Not found.' }, 404)
+    // Check for child folders
+    const childCount = await c
+      .get('db')
+      .prepare('SELECT COUNT(*) as cnt FROM folders WHERE parent_id = ?')
+      .bind(id)
+      .first<{ cnt: number }>()
+    if ((childCount?.cnt ?? 0) > 0) return c.json({ error: 'Cannot delete folder with child folders.' }, 400)
+    // Check for songs in this folder
+    const songCount = await c
+      .get('db')
+      .prepare('SELECT COUNT(*) as cnt FROM songs WHERE folder_id = ? AND owner_sub = ?')
+      .bind(id, c.get('user').sub)
+      .first<{ cnt: number }>()
+    if ((songCount?.cnt ?? 0) > 0) return c.json({ error: 'Cannot delete folder with songs.' }, 400)
+    await c
+      .get('db')
+      .prepare('DELETE FROM folders WHERE id = ? AND owner_sub = ?')
+      .bind(id, c.get('user').sub)
+      .run()
+    return c.json({ ok: true })
+  })
+
+  app.patch('/api/folders/:id', async (c) => {
+    const id = c.req.param('id')
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
+    if (!body || typeof body !== 'object' || Array.isArray(body))
+      return c.json({ error: 'Invalid body.' }, 400)
+    const existing = await c
+      .get('db')
+      .prepare('SELECT * FROM folders WHERE id = ? AND owner_sub = ?')
+      .bind(id, c.get('user').sub)
+      .first()
+    if (!existing) return c.json({ error: 'Not found.' }, 404)
+    const name = body.name !== undefined ? String(body.name).trim().slice(0, 100) : existing.name
+    if (!name) return c.json({ error: 'Name required.' }, 400)
+    const now = Date.now()
+    await c
+      .get('db')
+      .prepare(`UPDATE folders SET name=?, updated_at=? WHERE id=? AND owner_sub=?`)
+      .bind(name, now, id, c.get('user').sub)
+      .run()
+    return c.json({ ok: true, folder: { id, name, updatedAt: now } })
+  })
+
+  app.get('/api/folders/:id/songs', async (c) => {
+    const id = c.req.param('id')
+    const rows = await c
+      .get('db')
+      .prepare(`SELECT * FROM songs WHERE folder_id = ? AND owner_sub = ? ORDER BY updated_at DESC, id DESC`)
+      .bind(id, c.get('user').sub)
+      .all<SongRow>()
+    return c.json({ songs: rows.results.map(mapSong) })
+  })
+
+  // Onedrive import endpoint - fetch songs from OneDrive
+  app.post('/api/onedrive/import', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
+    if (!body || typeof body !== 'object' || Array.isArray(body))
+      return c.json({ error: 'Invalid body.' }, 400)
+    if (typeof body.folderId !== 'string') return c.json({ error: 'folderId required.' }, 400)
+    // Verify folder ownership
+    const folder = await c
+      .get('db')
+      .prepare('SELECT * FROM folders WHERE id = ? AND owner_sub = ?')
+      .bind(body.folderId, c.get('user').sub)
+      .first()
+    if (!folder) return c.json({ error: 'Folder not found or access denied.' }, 403)
+    // In a full implementation, this would use the OneDrive SDK/API to list files
+    // For now, return a structure the frontend can use
+    return c.json({
+      ok: true,
+      message: 'OneDrive import endpoint ready - integrate OneDrive SDK for file listing'
+    })
   })
 
   app.notFound((c) =>

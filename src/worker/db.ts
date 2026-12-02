@@ -13,6 +13,14 @@ function safeParseLyrics(raw: string): LyricVersion[] | undefined {
 }
 
 const schema = [
+  `CREATE TABLE IF NOT EXISTS folders (
+    id TEXT PRIMARY KEY,
+    owner_sub TEXT NOT NULL,
+    name TEXT NOT NULL,
+    parent_id TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS songs (
     id TEXT PRIMARY KEY,
     owner_sub TEXT NOT NULL,
@@ -28,6 +36,7 @@ const schema = [
     source_url TEXT,
     audio_url TEXT,
     youtube_id TEXT,
+    folder_id TEXT,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   )`,
@@ -40,6 +49,9 @@ const schema = [
     updated_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS songs_owner_created ON songs(owner_sub, created_at DESC, id DESC)`,
+  `CREATE INDEX IF NOT EXISTS songs_folder_id ON songs(folder_id)`,
+  `CREATE INDEX IF NOT EXISTS folders_owner_sub ON folders(owner_sub)`,
+  `CREATE INDEX IF NOT EXISTS folders_parent_id ON folders(parent_id)`,
 ]
 
 const ready = new WeakMap<D1Database, Promise<void>>()
@@ -73,6 +85,7 @@ export type SongRow = {
   source_url: string | null
   audio_url: string | null
   youtube_id: string | null
+  folder_id: string | null
   created_at: number
   updated_at: number
 }
@@ -91,6 +104,7 @@ export const mapSong = (row: SongRow): Song => ({
   sourceUrl: row.source_url ?? undefined,
   audioUrl: row.audio_url ?? undefined,
   youtubeId: row.youtube_id ?? undefined,
+  folderId: row.folder_id ?? undefined,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   ownerSub: row.owner_sub,

@@ -32,6 +32,7 @@ export type Song = {
   sourceUrl?: string
   audioUrl?: string
   youtubeId?: string
+  folderId?: string
   createdAt: number
   updatedAt: number
   ownerSub?: string

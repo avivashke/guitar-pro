@@ -387,6 +387,8 @@ function App() {
   const [loaded, setLoaded] = useState(false)
   const [view, setView] = useState<'home' | 'song' | 'upload' | 'library' | 'tools' | 'chords' | 'jazz'>('home')
   const [songs, setSongs] = useState<Song[]>([])
+  const [folders, setFolders] = useState<{ id: string; name: string; parentId?: string }[]>([])
+  const [currentFolder, setCurrentFolder] = useState<string | null>(null)
   const [currentSong, setCurrentSong] = useState<Song | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const searchInputRef = useRef<HTMLInputElement>(null)
@@ -426,6 +428,8 @@ function App() {
         if (current.user && current.database) {
           const result = await request<{ songs: Song[] }>('/api/songs')
           if (live) setSongs(result.songs)
+          const foldersResult = await request<{ folders: { id: string; name: string; parentId?: string }[] }>('/api/folders')
+          if (live) setFolders(foldersResult.folders)
         }
       } catch (e) {
         if (live) setError(e instanceof Error ? e.message : 'Load failed')
@@ -940,15 +944,83 @@ function App() {
             <span className="eyebrow">Library</span>
             <h1>Your saved songs</h1>
           </div>
-          {!loaded ? <p>Loading…</p> : songs.length === 0 ? <p className="empty">No saved songs yet.</p> : (
-            <ul className="song-list">
-              {songs.map((s) => (
-                <li key={s.id}>
-                  <button className="quiet" onClick={() => loadSong(s)}>{s.title} {s.artist ? `— ${s.artist}` : ''}</button>
-                  <button className="quiet" onClick={() => deleteSong(s.id)}>Delete</button>
-                </li>
-              ))}
-            </ul>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
+            <button className="quiet" onClick={async () => {
+              const token = prompt('Paste your OneDrive access token:')
+              if (!token) return
+              try {
+                await request('/api/onedrive/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ access_token: token }) })
+                setError('')
+              } catch (e) {
+                setError(e instanceof Error ? e.message : 'Failed to store token')
+              }
+            }}>🔗 Connect OneDrive</button>
+            <button className="quiet" onClick={async () => {
+              try {
+                const r = await request<{ ok: boolean; message?: string }>('/api/onedrive/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folderId: currentFolder }) })
+                if (r.ok) setError('')
+              } catch (e) {
+                setError(e instanceof Error ? e.message : 'OneDrive import failed')
+              }
+            }}>📥 Import from OneDrive</button>
+            <button className="quiet" onClick={async () => {
+              const name = prompt('Folder name:')
+              if (!name) return
+              try {
+                const r = await request<{ folder: { id: string; name: string; parentId?: string } }>('/api/folders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, parentId: currentFolder }) })
+                setFolders((prev) => [r.folder, ...prev])
+              } catch (e) {
+                setError(e instanceof Error ? e.message : 'Failed to create folder')
+              }
+            }}>📁 New folder</button>
+            {currentFolder && (
+              <button className="quiet" onClick={() => setCurrentFolder(null)}>← Back to root</button>
+            )}
+          </div>
+          {currentFolder && (
+            <p className="muted">Showing folder: {folders.find((f) => f.id === currentFolder)?.name}</p>
+          )}
+          {!loaded ? <p>Loading…</p> : (
+            <>
+              {folders.filter((f) => f.parentId === currentFolder || (!currentFolder && !f.parentId)).length > 0 && (
+                <ul className="song-list" style={{ marginBottom: 16 }}>
+                  {folders.filter((f) => f.parentId === currentFolder || (!currentFolder && !f.parentId)).map((f) => (
+                    <li key={f.id}>
+                      <button className="quiet" onClick={() => setCurrentFolder(f.id)}>📁 {f.name}</button>
+                      <button className="quiet" onClick={async () => {
+                        try {
+                          await request(`/api/folders/${f.id}`, { method: 'DELETE' })
+                          setFolders((prev) => prev.filter((x) => x.id !== f.id))
+                        } catch (e) {
+                          setError(e instanceof Error ? e.message : 'Failed to delete folder')
+                        }
+                      }}>Delete</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {songs.filter((s) => s.folderId === currentFolder || (!currentFolder && !s.folderId)).length === 0 && folders.filter((f) => f.parentId === currentFolder || (!currentFolder && !f.parentId)).length === 0 ? (
+                <p className="empty">No saved songs yet in this folder.</p>
+              ) : (
+                <ul className="song-list">
+                  {songs.filter((s) => s.folderId === currentFolder || (!currentFolder && !s.folderId)).map((s) => (
+                    <li key={s.id}>
+                      <button className="quiet" onClick={() => loadSong(s)}>{s.title} {s.artist ? `— ${s.artist}` : ''}</button>
+                      <button className="quiet" onClick={async () => {
+                        const folderId = currentFolder || null
+                        try {
+                          await request(`/api/songs/${s.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folderId }) })
+                          setSongs((prev) => prev.map((x) => x.id === s.id ? { ...x, folderId: folderId ?? undefined } : x))
+                        } catch (e) {
+                          setError(e instanceof Error ? e.message : 'Failed to move song')
+                        }
+                      }}>Move here</button>
+                      <button className="quiet" onClick={() => deleteSong(s.id)}>Delete</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
           )}
         </div>
       )}
