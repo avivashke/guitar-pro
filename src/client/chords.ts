@@ -132,6 +132,32 @@ export function stringNoteAt(stringIdx: number, fret: number): number {
   return OPEN_MIDI[stringIdx] + fret
 }
 
+export function noteAtString(stringIdx: number, fret: number): string {
+  return NOTE_NAMES[NOTE_TO_PC(stringNoteAt(stringIdx, fret))]
+}
+
+const TONE_LABELS: Record<number, string> = {
+  0: '1', 1: 'b9', 2: '9', 3: 'b3', 4: '3', 5: '11', 6: 'b5', 7: '5', 8: '#5', 9: '13', 10: 'b7', 11: 'maj7', 12: '1', 13: 'b9', 14: '9',
+}
+
+// Map of pitch class -> interval label (relative to the chord root), used by the diagrams.
+export function chordToneLabels(name: string): Map<number, string> {
+  const out = new Map<number, string>()
+  const p = parseChord(name)
+  if (!p) return out
+  const ri = noteIndex(p.root)
+  if (ri < 0) return out
+  for (const i of p.quality.intervals) {
+    const pc = (ri + i) % 12
+    if (!out.has(pc)) out.set(pc, TONE_LABELS[i] ?? TONE_LABELS[i % 12] ?? String(i))
+  }
+  if (p.bass) {
+    const bi = noteIndex(p.bass)
+    if (bi >= 0 && !out.has(bi)) out.set(bi, 'bass')
+  }
+  return out
+}
+
 export type Voicing = {
   frets: (number | 'x')[]
   fingers: (number | null)[]
@@ -251,7 +277,9 @@ function openVoicing(chordName: string, p: { root: string; quality: any; bass?: 
 
 function assignFingers(frets: (number | 'x')[], base: number): (number | null)[] {
   // simple: assign finger numbers by fret height within shape, 1..4
-  const minF = Math.min(...(frets.filter((f) => f !== 'x') as number[]))
+  // Open strings are not fretted, so they must not shift the lowest fretted note.
+  const fretted = frets.filter((f) => f !== 'x' && f !== 0) as number[]
+  const minF = fretted.length ? Math.min(...fretted) : 1
   const out: (number | null)[] = []
   for (const f of frets) {
     if (f === 'x') { out.push(null); continue }

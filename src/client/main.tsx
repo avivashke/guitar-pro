@@ -12,7 +12,7 @@ import mammoth from 'mammoth'
 import {
   parseChord, chordNotes, chordIntervals, chordTheory, generateVoicings,
   extractChords, chordSequence, transposeChord, transposeSheet, COMMON_PROGRESSIONS,
-  ChordVoicing,
+  noteAtString, noteIndex, chordToneLabels, ChordVoicing,
 } from './chords'
 import type { Song, Session } from '../shared/types'
 import './style.css'
@@ -31,63 +31,135 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 // ---------- Chord diagram SVG ----------
+// Printed-chart style card: note-name chips on the fretboard, interval labels on the
+// right of each row, light dots for the other chord tones, muted "×", red finger numbers.
 function ChordDiagram({ voicing, name }: { voicing: ChordVoicing; name: string }) {
   const frets = voicing.frets
   const baseFret = voicing.baseFret || 1
+  const startFret = baseFret > 1 ? baseFret : 1
   const numFrets = 5
-  const w = 120, h = 150
-  const left = 20, top = 20
-  const stringSpacing = (w - left * 2) / 5
-  const fretSpacing = (h - top - 20) / numFrets
+  const w = 226, h = 218
+  const left = 30, top = 56
+  const stringSpacing = 23
+  const fretSpacing = 26
+  const boardW = stringSpacing * 5
+  const boardH = fretSpacing * numFrets
+  const labelX = left + boardW + 13
+  const toneLabels = chordToneLabels(name)
+
+  const rowLabels: string[][] = Array.from({ length: numFrets }, () => [])
+  type Cell = { i: number; fret: number; x: number; y: number; note: string; finger: number | null }
+  const cells: Cell[] = []
+  frets.forEach((f, i) => {
+    if (f === 'x' || f === 0) return
+    const fret = f as number
+    const rel = fret - startFret + 1
+    if (rel < 1 || rel > numFrets) return
+    const note = noteAtString(i, fret)
+    const label = toneLabels.get(noteIndex(note))
+    if (label && !rowLabels[rel - 1].includes(label)) rowLabels[rel - 1].push(label)
+    cells.push({ i, fret, x: left + i * stringSpacing, y: top + (rel - 0.5) * fretSpacing, note, finger: voicing.fingers?.[i] ?? null })
+  })
+
+  const bars = (voicing.barres || []).filter((b) => b.fret - startFret + 1 >= 1 && b.fret - startFret + 1 <= numFrets)
+  const barred = new Set<string>()
+  for (const b of bars) for (let i = b.from; i <= b.to; i++) barred.add(`${i}:${b.fret}`)
+
+  // Other chord tones inside the shown frets on the strings this shape mutes.
+  const extras: { x: number; y: number; note: string }[] = []
+  for (let i = 0; i < 6 && extras.length < 3; i++) {
+    if (frets[i] !== 'x') continue
+    for (let fret = startFret; fret < startFret + numFrets; fret++) {
+      const note = noteAtString(i, fret)
+      if (!toneLabels.has(noteIndex(note))) continue
+      extras.push({ x: left + i * stringSpacing, y: top + (fret - startFret + 0.5) * fretSpacing, note })
+      break
+    }
+  }
+
   return (
-    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
-      {/* nut or base fret label */}
-      {baseFret > 1 && (
-        <text x={left - 12} y={top + fretSpacing / 2 + 4} fontSize={10} fill="#666">{baseFret}fr</text>
-      )}
-      {baseFret === 1 && (
-        <rect x={left} y={top - 3} width={(w - left * 2)} height={3} fill="#333" />
+    <svg
+      className="chord-diagram"
+      viewBox={`0 0 ${w} ${h}`}
+      role="img"
+      aria-label={`${name} chord diagram${startFret > 1 ? ` at fret ${startFret}` : ', open position'}`}
+    >
+      <title>{`${name}${startFret > 1 ? ` · fret ${startFret}` : ''}`}</title>
+      <rect x={0.5} y={0.5} width={w - 1} height={h - 1} rx={14} fill="#f7f4ec" stroke="#e4ddcd" />
+      {/* nut for open position, otherwise the starting fret */}
+      {startFret === 1 ? (
+        <rect x={left - 1} y={top - 5} width={boardW + 2} height={5} rx={2} fill="#2b332d" />
+      ) : (
+        <text x={left - 9} y={top + fretSpacing / 2 + 3.5} fontSize={10} textAnchor="end" fill="#7c776c">{startFret}fr</text>
       )}
       {/* frets */}
       {Array.from({ length: numFrets + 1 }).map((_, i) => (
-        <line key={'f' + i} x1={left} y1={top + i * fretSpacing} x2={w - left} y2={top + i * fretSpacing} stroke="#999" strokeWidth={i === 0 && baseFret === 1 ? 0 : 1} />
+        <line
+          key={'f' + i}
+          x1={left} y1={top + i * fretSpacing}
+          x2={left + boardW} y2={top + i * fretSpacing}
+          stroke="#c9c2b2" strokeWidth={i === 0 && startFret === 1 ? 0 : 1.4}
+        />
       ))}
-      {/* strings */}
+      {/* strings, thinner on the high side */}
       {Array.from({ length: 6 }).map((_, i) => (
-        <line key={'s' + i} x1={left + i * stringSpacing} y1={top} x2={left + i * stringSpacing} y2={top + numFrets * fretSpacing} stroke="#666" strokeWidth={1} />
+        <line
+          key={'s' + i}
+          x1={left + i * stringSpacing} y1={top}
+          x2={left + i * stringSpacing} y2={top + boardH}
+          stroke="#9a9488" strokeWidth={1.7 - i * 0.14}
+        />
       ))}
-      {/* open/mute markers */}
+      {/* interval labels next to each row */}
+      {rowLabels.map((labels, r) => labels.length ? (
+        <text key={'l' + r} x={labelX} y={top + (r + 0.5) * fretSpacing + 3.5} fontSize={10.5} fill="#6b665c">{labels.join(' · ')}</text>
+      ) : null)}
+      {/* open / muted markers */}
       {frets.map((f: number | 'x', i: number) => {
         const x = left + i * stringSpacing
-        if (f === 'x') return <text key={'m' + i} x={x} y={top - 6} fontSize={12} textAnchor="middle" fill="#999">x</text>
-        if (f === 0) return <circle key={'o' + i} cx={x} cy={top - 8} r={5} fill="none" stroke="#333" strokeWidth={1.5} />
-        return null
-      })}
-      {/* dots */}
-      {frets.map((f: number | 'x', i: number) => {
-        if (f === 'x' || f === 0) return null
-        const ff = f as number
-        const rel = ff - (baseFret > 1 ? baseFret - 1 : 0)
-        if (rel < 1 || rel > numFrets) return null
-        const x = left + i * stringSpacing
-        const y = top + (rel - 0.5) * fretSpacing
-        const finger = voicing.fingers?.[i]
-        return (
-          <g key={'d' + i}>
-            <circle cx={x} cy={y} r={9} fill="#354f3e" />
-            {finger ? <text x={x} y={y + 4} fontSize={10} textAnchor="middle" fill="white" fontWeight="bold">{finger}</text> : null}
+        if (f === 'x') return (
+          <g key={'m' + i}>
+            <line x1={x - 5} y1={top - 20} x2={x + 5} y2={top - 10} stroke="#a39d90" strokeWidth={2} strokeLinecap="round" />
+            <line x1={x - 5} y1={top - 10} x2={x + 5} y2={top - 20} stroke="#a39d90" strokeWidth={2} strokeLinecap="round" />
           </g>
         )
+        if (f === 0) return <circle key={'o' + i} cx={x} cy={top - 15} r={4.5} fill="none" stroke="#8d8779" strokeWidth={1.6} />
+        return null
       })}
+      {/* other chord tones */}
+      {extras.map((d, idx) => (
+        <circle key={'e' + idx} cx={d.x} cy={d.y} r={5} fill="#d9d3c5"><title>{d.note}</title></circle>
+      ))}
       {/* barres */}
-      {voicing.barres?.map((b: { fret: number; from: number; to: number }, idx: number) => {
-        const rel = b.fret - (baseFret > 1 ? baseFret - 1 : 0)
-        if (rel < 1 || rel > numFrets) return null
+      {bars.map((b, idx) => {
+        const rel = b.fret - startFret + 1
         const y = top + (rel - 0.5) * fretSpacing
         const x1 = left + b.from * stringSpacing
         const x2 = left + b.to * stringSpacing
-        return <rect key={'bar' + idx} x={x1 - 9} y={y - 6} width={x2 - x1 + 18} height={12} rx={6} fill="#354f3e" opacity={0.85} />
+        return (
+          <g key={'b' + idx}>
+            <rect x={x1 - 9.5} y={y - 9.5} width={x2 - x1 + 19} height={19} rx={8} fill="#2b332d" />
+            {Array.from({ length: b.to - b.from + 1 }).map((_, k) => {
+              const x = left + (b.from + k) * stringSpacing
+              return <text key={k} x={x} y={y + 3} fontSize={8.5} fontWeight={700} textAnchor="middle" fill="#f7f4ec">{noteAtString(b.from + k, b.fret)}</text>
+            })}
+          </g>
+        )
       })}
+      {/* note chips */}
+      {cells.map((c) => {
+        if (barred.has(`${c.i}:${c.fret}`)) return null
+        return (
+          <g key={'n' + c.i}>
+            <rect x={c.x - 9.5} y={c.y - 9.5} width={19} height={19} rx={7.5} fill="#2b332d" />
+            <text x={c.x} y={c.y + 3.2} fontSize={9} fontWeight={700} textAnchor="middle" fill="#f7f4ec">{c.note}</text>
+          </g>
+        )
+      })}
+      {/* finger numbers */}
+      {cells.map((c) => c.finger ? (
+        <text key={'g' + c.i} x={c.x} y={top + boardH + 17} fontSize={9.5} fontWeight={600} textAnchor="middle" fill="#b3452f">{c.finger}</text>
+      ) : null)}
     </svg>
   )
 }
