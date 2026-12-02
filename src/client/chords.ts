@@ -175,9 +175,11 @@ export function generateVoicings(chordName: string, maxVoicings = 6): Voicing[] 
   const voicings: Voicing[] = []
   const seen = new Set<string>()
 
-  // try positions: open (baseFret 1) and up the neck
+  // try positions: open (baseFret 1) and up the neck. The cap is deliberately much
+  // larger than maxVoicings so every position window gets explored before the
+  // list below picks one shape per position.
   for (let base = 0; base <= 9; base++) {
-    if (voicings.length >= maxVoicings * 3) break
+    if (voicings.length >= 2000) break
     // backtracking: assign a fret 0..4 (relative) or mute for each string
     const offsets = [0, 1, 2, 3, 4]
     const choices: (number | 'x')[][] = STRINGS.map((_, si) => {
@@ -213,9 +215,9 @@ export function generateVoicings(chordName: string, maxVoicings = 6): Voicing[] 
         if (seen.has(key)) return
         // dedup by fret pattern
         seen.add(key)
-        // compute fingers
-        const fingers = assignFingers(current, base)
+        // compute the barre first: fingers depend on it
         const barres = detectBarres(current, base)
+        const fingers = assignFingers(current, barres)
         voicings.push({ frets: [...current], fingers, baseFret: base === 0 ? 1 : base + 1, barres })
         return
       }
@@ -234,35 +236,75 @@ export function generateVoicings(chordName: string, maxVoicings = 6): Voicing[] 
     backtrack(0, [], 99, 0)
   }
 
-  // sort: prefer open strings, lower baseFret, more notes
-  voicings.sort((a, b) => {
-    const aOpen = a.frets.filter((f) => f === 0).length
-    const bOpen = b.frets.filter((f) => f === 0).length
-    if (bOpen !== aOpen) return bOpen - aOpen
-    if (a.baseFret !== b.baseFret) return a.baseFret - b.baseFret
-    const aPlayed = a.frets.filter((f) => f !== 'x').length
-    const bPlayed = b.frets.filter((f) => f !== 'x').length
-    return bPlayed - aPlayed
-  })
-
-  // dedup identical fret patterns
-  const uniq: Voicing[] = []
-  const seenFret = new Set<string>()
+  // relabel baseFret: open shapes start at the nut, fretted shapes at their lowest fret
   for (const v of voicings) {
-    const k = v.frets.join(',')
-    if (seenFret.has(k)) continue
-    seenFret.add(k)
-    uniq.push(v)
-    if (uniq.length >= maxVoicings) break
-  }
-  // relabel baseFret for open
-  for (const v of uniq) {
     const played = v.frets.filter((f) => f !== 'x') as number[]
     const minF = played.length ? Math.min(...played) : 0
-    if (minF === 0) v.baseFret = 1
-    else v.baseFret = minF
+    v.baseFret = minF === 0 ? 1 : minF
   }
-  return uniq.length ? uniq : [openVoicing(chordName, p!, pcs)]
+
+  const distinctNotes = (v: Voicing) => {
+    const s = new Set<number>()
+    v.frets.forEach((f, i) => { if (f !== 'x') s.add(NOTE_TO_PC(stringNoteAt(i, f as number))) })
+    return s
+  }
+  const playedCount = (v: Voicing) => v.frets.filter((f) => f !== 'x').length
+  const rootInBass = (v: Voicing) => {
+    const idx = v.frets.findIndex((f) => f !== 'x')
+    return idx >= 0 && NOTE_TO_PC(stringNoteAt(idx, v.frets[idx] as number)) === ri % 12
+  }
+  const spanOf = (v: Voicing) => {
+    const f = v.frets.filter((x) => x !== 'x') as number[]
+    return f.length ? Math.max(...f) - Math.min(...f) : 0
+  }
+
+  // Only keep shapes that actually spell the chord on enough strings; the raw search
+  // also finds fragments like three open strings that miss the root entirely.
+  // A four-fret hand also cannot stop more than four notes, so shapes that need a
+  // fifth finger are dropped instead of showing duplicated finger numbers.
+  const minPlayed = pcs.size >= 3 ? 4 : 3
+  const stopCount = (v: Voicing) => {
+    const fretted = v.frets.filter((f) => typeof f === 'number' && f > 0).length
+    const barre = v.barres[0]
+    if (!barre) return fretted
+    const onBarre = v.frets.filter((f) => f === barre.fret).length
+    return fretted - onBarre + 1
+  }
+  const complete = voicings.filter((v) =>
+    distinctNotes(v).size >= Math.min(3, pcs.size) && playedCount(v) >= minPlayed && stopCount(v) <= 4
+  )
+
+  const rank = (a: Voicing, b: Voicing) => {
+    const sa = distinctNotes(a).size * 100 + (a.barres.length ? 40 : 0) + (rootInBass(a) ? 20 : 0) + playedCount(a) * 2 - spanOf(a)
+    const sb = distinctNotes(b).size * 100 + (b.barres.length ? 40 : 0) + (rootInBass(b) ? 20 : 0) + playedCount(b) * 2 - spanOf(b)
+    if (sb !== sa) return sb - sa
+    return a.baseFret - b.baseFret
+  }
+
+  const pool = complete.length ? complete : voicings
+  const byBase = new Map<number, Voicing[]>()
+  for (const v of pool) {
+    const list = byBase.get(v.baseFret) || []
+    list.push(v)
+    byBase.set(v.baseFret, list)
+  }
+  for (const list of byBase.values()) list.sort(rank)
+
+  // Keep the familiar low shapes, then one shape per higher position so the
+  // "other positions" strip really reaches up the neck.
+  const picked: Voicing[] = []
+  const add = (v: Voicing) => {
+    if (picked.length >= maxVoicings || picked.includes(v)) return
+    picked.push(v)
+  }
+  for (const v of (byBase.get(1) || []).slice(0, 3)) add(v)
+  for (const base of [...byBase.keys()].sort((x, y) => x - y)) {
+    if (base === 1) continue
+    add(byBase.get(base)![0])
+  }
+  for (const v of [...pool].sort(rank)) add(v)
+
+  return picked.length ? picked : [openVoicing(chordName, p!, pcs)]
 }
 
 function openVoicing(chordName: string, p: { root: string; quality: any; bass?: string }, pcs: Set<number>): Voicing {
@@ -275,37 +317,62 @@ function openVoicing(chordName: string, p: { root: string; quality: any; bass?: 
   return { frets, fingers: [1, null, null, null, null, null], baseFret: fret === 0 ? 1 : fret, barres: [] }
 }
 
-function assignFingers(frets: (number | 'x')[], base: number): (number | null)[] {
-  // simple: assign finger numbers by fret height within shape, 1..4
-  // Open strings are not fretted, so they must not shift the lowest fretted note.
-  const fretted = frets.filter((f) => f !== 'x' && f !== 0) as number[]
-  const minF = fretted.length ? Math.min(...fretted) : 1
-  const out: (number | null)[] = []
-  for (const f of frets) {
-    if (f === 'x') { out.push(null); continue }
-    const ff = f as number
-    if (ff === 0) { out.push(null); continue }
-    // finger = fret - minF + 1, capped 4; same fret same finger
-    let finger = ff - minF + 1
-    if (finger < 1) finger = 1
-    if (finger > 4) finger = 4
-    out.push(finger)
+function assignFingers(frets: (number | 'x')[], barres: { fret: number; from: number; to: number }[]): (number | null)[] {
+  // The barre takes the index finger; the remaining stops get the next fingers in
+  // fret order, so higher notes further up the neck get 2, 3, 4 as expected.
+  // Open strings are not fretted, so they never shift the numbering.
+  const out: (number | null)[] = frets.map(() => null)
+  const barre = barres[0]
+  if (barre) {
+    for (let i = barre.from; i <= barre.to; i++) {
+      if (frets[i] === barre.fret) out[i] = 1
+    }
+  }
+  const rest = frets
+    .map((f, i) => ({ f, i }))
+    .filter((x): x is { f: number; i: number } => typeof x.f === 'number' && x.f > 0 && out[x.i] === null)
+    .sort((a, b) => a.f - b.f || a.i - b.i)
+  let next = barre ? 2 : 1
+  for (const r of rest) {
+    out[r.i] = Math.min(next, 4)
+    next++
   }
   return out
 }
 
 function detectBarres(frets: (number | 'x')[], base: number): { fret: number; from: number; to: number }[] {
-  const barres: { fret: number; from: number; to: number }[] = []
-  // find a fret value that appears on >=3 adjacent strings
-  const played = frets.map((f, i) => ({ i, f }))
-  const fretVals = new Set(frets.filter((f) => typeof f === 'number' && f > 0) as number[])
-  for (const fv of fretVals) {
-    const idxs = frets.map((f, i) => (f === fv ? i : -1)).filter((i) => i >= 0)
-    if (idxs.length >= 3 && idxs[idxs.length - 1] - idxs[0] === idxs.length - 1) {
-      barres.push({ fret: fv, from: idxs[0], to: idxs[idxs.length - 1] })
+  // A barre is the index finger across the strings at the shape's lowest fret.
+  // Any open or muted string between the outer barre notes cannot be barred, so
+  // it breaks the span; two or three equal fingers in the middle of a shape
+  // (the open A chord, for example) are not a barre.
+  const fretted = frets
+    .map((f, i) => ({ f, i }))
+    .filter((x): x is { f: number; i: number } => typeof x.f === 'number' && x.f > 0)
+  if (fretted.length < 2) return []
+  const minFret = Math.min(...fretted.map((x) => x.f))
+  const occurrences = fretted.filter((x) => x.f === minFret).map((x) => x.i)
+  if (occurrences.length < 2) return []
+
+  let best: { from: number; to: number; count: number } | null = null
+  for (let a = 0; a < occurrences.length; a++) {
+    for (let b = a + 1; b < occurrences.length; b++) {
+      const from = occurrences[a]
+      const to = occurrences[b]
+      let blocked = false
+      for (let s = from + 1; s < to; s++) {
+        if (frets[s] === 'x' || frets[s] === 0) { blocked = true; break }
+      }
+      if (blocked) continue
+      const count = b - a + 1
+      if (!best || to - from > best.to - best.from || (to - from === best.to - best.from && count > best.count)) {
+        best = { from, to, count }
+      }
     }
   }
-  return barres
+  if (!best) return []
+  const spans = best.to - best.from
+  if (spans < 3 && best.count < 4) return []
+  return [{ fret: minFret, from: best.from, to: best.to }]
 }
 
 // Transpose

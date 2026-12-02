@@ -110,10 +110,14 @@ function ChordDiagram({ voicing, name }: { voicing: ChordVoicing; name: string }
           stroke="#9a9488" strokeWidth={1.7 - i * 0.14}
         />
       ))}
-      {/* interval labels next to each row */}
-      {rowLabels.map((labels, r) => labels.length ? (
-        <text key={'l' + r} x={labelX} y={top + (r + 0.5) * fretSpacing + 3.5} fontSize={10.5} fill="#6b665c">{labels.join(' · ')}</text>
-      ) : null)}
+      {/* interval labels next to each row (capped so a dense chord cannot overflow the card) */}
+      {rowLabels.map((labels, r) => {
+        if (!labels.length) return null
+        const text = labels.slice(0, 2).join(' · ')
+        return (
+          <text key={'l' + r} x={labelX} y={top + (r + 0.5) * fretSpacing + 3.5} fontSize={text.length > 9 ? 9 : 10.5} fill="#6b665c">{text}</text>
+        )
+      })}
       {/* open / muted markers */}
       {frets.map((f: number | 'x', i: number) => {
         const x = left + i * stringSpacing
@@ -136,12 +140,19 @@ function ChordDiagram({ voicing, name }: { voicing: ChordVoicing; name: string }
         const y = top + (rel - 0.5) * fretSpacing
         const x1 = left + b.from * stringSpacing
         const x2 = left + b.to * stringSpacing
+        // The "8fr" label sits just left of the board, so a barre that starts on the
+        // low E string only overhangs a little there instead of covering the label.
+        const leftOver = b.from === 0 ? 4 : 9.5
         return (
           <g key={'b' + idx}>
-            <rect x={x1 - 9.5} y={y - 9.5} width={x2 - x1 + 19} height={19} rx={8} fill="#2b332d" />
+            <rect x={x1 - leftOver} y={y - 9.5} width={x2 - x1 + leftOver + 9.5} height={19} rx={8} fill="#2b332d" />
+            {/* only the strings the finger actually presses at the barre fret get a note
+                name; strings fretted higher inside the span keep their own chip */}
             {Array.from({ length: b.to - b.from + 1 }).map((_, k) => {
-              const x = left + (b.from + k) * stringSpacing
-              return <text key={k} x={x} y={y + 3} fontSize={8.5} fontWeight={700} textAnchor="middle" fill="#f7f4ec">{noteAtString(b.from + k, b.fret)}</text>
+              const i = b.from + k
+              if (frets[i] !== b.fret) return null
+              const x = left + i * stringSpacing
+              return <text key={k} x={x} y={y + 3} fontSize={8.5} fontWeight={700} textAnchor="middle" fill="#f7f4ec">{noteAtString(i, b.fret)}</text>
             })}
           </g>
         )
