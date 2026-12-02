@@ -16,7 +16,18 @@ import {
 } from './chords'
 import type { Song, Session } from '../shared/types'
 import { JAZZ_SONGS, JAZZ_CATEGORIES, type JazzCategory } from './jazz'
-import { normalizeChordSheet, pdfItemsToText, isSectionLabel, isChordLine } from './import'
+import {
+  normalizeChordSheet,
+  pdfItemsToText,
+  isSectionLabel,
+  isChordLine,
+  chordSegments,
+  hasLyricText,
+  htmlToText,
+  isSupportedFile,
+  unsupportedFileMessage,
+  FILE_ACCEPT,
+} from './import'
 import './style.css'
 
 try {
@@ -278,19 +289,47 @@ function ChordSheet({ text, onChordClick }: { text: string; onChordClick: (c: st
       {lines.map((line, idx) => {
         // ChordPro inline [Am]
         if (line.includes('[')) {
-          const parts = line.split(/(\[[^\]]+\])/g)
+          const segments = chordSegments(line)
+          // Bars, intros and riff lines have chords but no words: keep them in one
+          // flow so bar lines stay visible.
+          if (!hasLyricText(segments)) {
+            return (
+              <div key={idx} className="sheet-line sheet-bars">
+                {segments.map((segment, i) =>
+                  segment.chord ? (
+                    <span key={i} className="chord-inline" onClick={() => onChordClick(segment.chord!)}>
+                      {segment.chord}
+                    </span>
+                  ) : (
+                    <span key={i}>{segment.text}</span>
+                  ),
+                )}
+              </div>
+            )
+          }
+          // With lyrics, every chord is drawn above the exact character it applies
+          // to, so it never lands in the middle of a word.
           return (
             <div key={idx} className="sheet-line">
-              {parts.map((part, i) => {
-                const m = part.match(/^\[([^\]]+)\]$/)
-                if (m) {
+              {segments.map((segment, i) => {
+                const chord = segment.chord
+                if (chord && !segment.text.trim()) {
                   return (
-                    <span key={i} className="chord-inline" onClick={() => onChordClick(m[1])}>
-                      {m[1]}
+                    <span key={i} className="chord-inline" onClick={() => onChordClick(chord)}>
+                      {chord}
                     </span>
                   )
                 }
-                return <span key={i}>{part}</span>
+                return (
+                  <span key={i} className="seg">
+                    {chord && (
+                      <span className="seg-chord" onClick={() => onChordClick(chord)}>
+                        {chord}
+                      </span>
+                    )}
+                    <span className="seg-text">{segment.text}</span>
+                  </span>
+                )
               })}
             </div>
           )
@@ -339,6 +378,7 @@ function App() {
   const [capo, setCapo] = useState(0)
   const [uploadText, setUploadText] = useState('')
   const [uploadRaw, setUploadRaw] = useState('')
+  const [editSheet, setEditSheet] = useState(false)
   const [uploadName, setUploadName] = useState('')
   const [compareUrl, setCompareUrl] = useState('')
   const [fetchedText, setFetchedText] = useState('')
@@ -503,6 +543,12 @@ function App() {
     try {
       let text = ''
       const name = file.name.toLowerCase()
+      setUploadRaw('')
+      if (!isSupportedFile(file.name)) {
+        setUploadText('')
+        setError(unsupportedFileMessage(file.name))
+        return
+      }
       if (name.endsWith('.pdf')) {
         const buf = await file.arrayBuffer()
         const pdf = await pdfjsLib.getDocument({ data: buf }).promise
@@ -513,10 +559,12 @@ function App() {
           pages.push(pdfItemsToText(content.items as any))
         }
         text = pages.join('\n\n')
-      } else if (name.endsWith('.docx') || name.endsWith('.doc')) {
+      } else if (name.endsWith('.docx')) {
         const buf = await file.arrayBuffer()
         const r = await mammoth.extractRawText({ arrayBuffer: buf })
         text = r.value
+      } else if (name.endsWith('.html') || name.endsWith('.htm')) {
+        text = htmlToText(await file.text())
       } else {
         text = await file.text()
       }
@@ -524,7 +572,10 @@ function App() {
       setUploadRaw(text)
       setUploadText(normalizeChordSheet(text))
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Parse failed')
+      setError(
+        'קריאת הקובץ נכשלה. נסו קובץ אחר, או העתיקו את הטקסט ידנית.' +
+          (e instanceof Error ? ' (' + e.message + ')' : ''),
+      )
     } finally {
       setBusy(false)
     }
@@ -756,23 +807,44 @@ function App() {
             <span className="eyebrow">Upload</span>
             <h1>Import a document</h1>
             <p>
-              PDF, DOCX, TXT, MD. We rebuild the layout, convert “chord above the lyric”
-              into inline chords and clean page noise, so every chord in the result is
-              clickable.
+              PDF, DOCX, TXT, MD, HTML, ChordPro. We rebuild the layout, convert “chord
+              above the lyric” into chords anchored to their syllable and clean page
+              noise, so every chord in the result is clickable.
             </p>
           </div>
-          <input type="file" accept=".pdf,.docx,.txt,.md,.text" onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])} />
+          <input
+            type="file"
+            accept={FILE_ACCEPT}
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              if (file) void handleFile(file)
+            }}
+          />
           {busy && <p>Parsing…</p>}
           {uploadText && (
             <>
               <p className="muted">
-                {extractChords(uploadText).length} chords · {uploadText.split('\n').length} lines ·
-                every chord below opens its fingering
+                {extractChords(uploadText).length} unique chords · {uploadText.split('\n').length} lines ·
+                every chord opens its fingering
               </p>
-              <textarea value={uploadText} onChange={(e) => setUploadText(e.target.value)} rows={16} style={{ width: '100%', marginTop: 12 }} />
-              <div style={{ marginTop: 8 }}>
-                <button onClick={makeSongFromUpload}>Create song from this</button>
+              {/* The same renderer the song view uses, so the preview is faithful. */}
+              <div className="upload-preview">
+                <ChordSheet text={uploadText} onChordClick={setChordModal} />
               </div>
+              <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button onClick={makeSongFromUpload}>Create song from this</button>
+                <button className="quiet" onClick={() => setEditSheet((open) => !open)}>
+                  {editSheet ? 'Hide raw text' : 'Edit raw text'}
+                </button>
+              </div>
+              {editSheet && (
+                <textarea
+                  value={uploadText}
+                  onChange={(e) => setUploadText(e.target.value)}
+                  rows={14}
+                  style={{ width: '100%', marginTop: 10 }}
+                />
+              )}
               {uploadRaw && uploadRaw !== uploadText && (
                 <details className="raw-text">
                   <summary>Original extracted text</summary>

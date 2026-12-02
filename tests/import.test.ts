@@ -1,9 +1,15 @@
 import { expect, test } from 'bun:test'
 import {
+  chordSegments,
+  fileExtension,
+  hasLyricText,
   isChordLine,
   isSectionLabel,
+  isSupportedFile,
   normalizeChordSheet,
   pdfItemsToText,
+  snapToWordStart,
+  unsupportedFileMessage,
 } from '../src/client/import'
 
 test('a chord line is folded into the lyric line under it', () => {
@@ -64,6 +70,45 @@ test('a sus chord line is folded into the lyric under it', () => {
   expect(out).toContain('[Dsus4]')
   expect(out).toContain('[A7sus4]')
   expect(out).toContain('wonderwall')
+})
+
+test('a chord is anchored to the text that follows it', () => {
+  expect(chordSegments('[G]Mama, take [D]this badge')).toEqual([
+    { chord: 'G', text: 'Mama, take ' },
+    { chord: 'D', text: 'this badge' },
+  ])
+})
+
+test('double spaces inside a lyric are squeezed so the anchor still matches', () => {
+  expect(chordSegments('[G]Mama,  take  [D]this')[0]).toEqual({
+    chord: 'G',
+    text: 'Mama, take ',
+  })
+})
+
+test('bar lines and intro riffs are not treated as lyrics', () => {
+  expect(hasLyricText(chordSegments('| [C] | [G] |'))).toBe(false)
+  expect(hasLyricText(chordSegments('[C]Mama [G]take'))).toBe(true)
+})
+
+test('a chord column inside a word moves back to the word start', () => {
+  expect(snapToWordStart('Mama take', 7)).toBe(5)
+  expect(snapToWordStart('Mama take', 5)).toBe(5)
+  expect(snapToWordStart('Mama take', 0)).toBe(0)
+  expect(normalizeChordSheet('G      D\nMama take')).toBe('[G]Mama [D]take')
+})
+
+test('only formats the parser understands are offered', () => {
+  for (const name of ['a.pdf', 'a.docx', 'a.txt', 'a.md', 'a.html', 'a.chordpro']) {
+    expect(isSupportedFile(name)).toBe(true)
+  }
+  for (const name of ['a.doc', 'a.rtf', 'a.png', 'a.xlsx']) {
+    expect(isSupportedFile(name)).toBe(false)
+  }
+  expect(fileExtension('Song.Final.PDF')).toBe('pdf')
+  expect(unsupportedFileMessage('old.doc')).toContain('.docx')
+  expect(unsupportedFileMessage('scan.png')).toContain('אינו נתמך')
+  expect(unsupportedFileMessage('scan.png')).toContain('png')
 })
 
 test('pdf items are regrouped into lines by baseline and column gap', () => {

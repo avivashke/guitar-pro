@@ -77,6 +77,19 @@ button.active { background: #4a7a5a; }
 .progressions { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 12px; }
 .prog-card { background: #161a16; border: 1px solid #2a2f2a; border-radius: 12px; padding: 14px; }
 .prog-card div { margin-top: 8px; }
+.playalong-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.playalong-current { margin: 12px 0 4px; }
+.big-chord { font-size: 28px; font-weight: 700; color: #d4a574; }
+.playalong-timeline { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.tl-chord { font-family: 'Menlo', monospace; font-size: 12px; padding: 2px 7px; border-radius: 6px; background: #161a16; border: 1px solid #2a2f2a; color: #9ab89a; }
+.tl-chord.active { background: #d4a574; border-color: #d4a574; color: #161a16; font-weight: 700; }
+.sheet-line { line-height: 2.1; overflow-wrap: anywhere; }
+.seg { position: relative; }
+.seg-text { white-space: pre-wrap; }
+.seg-chord { position: absolute; left: 0; top: -1.15em; white-space: nowrap; color: #d4a574; font-weight: 600; cursor: pointer; }
+.seg-chord:hover { text-decoration: underline; }
+.sheet-bars { line-height: 1.9; }
+.upload-preview { margin-top: 12px; padding: 14px 16px; background: #12160f; border: 1px solid #2a2f2a; border-radius: 12px; }
 .sheet-section { margin: 16px 0 4px; font-size: 11px; letter-spacing: 0.09em; text-transform: uppercase; color: #9ab89a; font-weight: 700; }
 .raw-text { margin-top: 16px; }
 .raw-text summary { cursor: pointer; color: #8a9a7a; font-size: 13px; }

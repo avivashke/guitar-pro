@@ -8,8 +8,18 @@ Uploads are normalised before they become a song (`src/client/import.ts`): PDF t
 is regrouped from pdf.js items back into lines with their original columns,
 "chord above the lyric" pages are folded into inline ChordPro chords, `[ch]`/`[tab]`
 markup is converted, page numbers and running noise are dropped, and section
-labels (`Verse 1`, `[Chorus]`, `A1`) become styled headings — so every chord in an
-uploaded sheet is clickable.
+labels (`Verse 1`, `[Chorus]`, `A1`) become styled headings.
+
+Chords are rendered above the exact character they belong to: `ChordSheet` splits
+a line into segments and draws each chord over the first character of its lyric
+text, so a chord can never land in the middle of a word (a chord column that falls
+inside a word is snapped back to the start of that word). The upload preview uses
+the same component, so both views render identically.
+
+Supported uploads are exactly what the file picker offers: PDF, DOCX, TXT, MD,
+HTML and ChordPro (`.chordpro`, `.cho`, `.crd`, `.pro`). Any other file shows a
+Hebrew message instead of a broken sheet, and legacy `.doc` asks for a `.docx`
+save.
 
 It also ships a built-in jazz repertoire (`src/client/jazz.ts`) — 43 lead-sheet
 charts with changes only, no lyrics: 17 bossa nova/samba pieces (Jobim, Marcos
