@@ -16,13 +16,10 @@ import {
 } from './chords'
 import type { Song, Session } from '../shared/types'
 import {
-  createMasterChain,
   playChord,
+  playChordPattern,
   playMetronomeTick,
   renderLevels,
-  scheduleBass,
-  scheduleClick,
-  scheduleStrum,
 } from './audio'
 import { JAZZ_SONGS, JAZZ_CATEGORIES, type JazzCategory } from './jazz'
 import {
@@ -1390,27 +1387,12 @@ function PlayAlong({ song }: { song: Song }) {
   }, [])
 
   function playStep(ctx: AudioContext, chord: string) {
-    const now = ctx.currentTime
-    const bus = createMasterChain(ctx, volumeRef.current)
-    const beat = intervalMs / 1000 / 4 // eighth notes across the chord's two beats
-    // A down/up strum pattern with a bass note on the first beat: the play-along
-    // plays the chord like an accompaniment, not a metronome with a moving label.
-    const pattern = [
-      { at: 0, up: false, level: 1 },
-      { at: beat, up: false, level: 0.85 },
-      { at: beat * 2, up: true, level: 0.65 },
-      { at: beat * 2.5, up: false, level: 0.8 },
-      { at: beat * 3, up: true, level: 0.75 },
-    ]
-    pattern.forEach((step) => {
-      scheduleStrum(ctx, bus, chord, now + step.at, {
-        tail: Math.min(1.2, beat * 4.5),
-        level: step.level,
-        up: step.up,
-      })
+    // The timeline plays the chord as a down/up strum pattern with a bass note; the
+    // metronome click is an optional extra instead of the whole sound.
+    playChordPattern(ctx, chord, ctx.currentTime, volumeRef.current, {
+      intervalMs,
+      click: clickRef.current,
     })
-    scheduleBass(ctx, bus, chord, now, 0.6)
-    if (clickRef.current) scheduleClick(ctx, bus, now)
   }
 
   function start() {

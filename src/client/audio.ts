@@ -147,6 +147,35 @@ export function playChord(
   scheduleStrum(ctx, createMasterChain(ctx, volume), chord, when)
 }
 
+// The play-along accompaniment: a down/up strum pattern with a bass note, optional
+// metronome click. This is the exact code the timeline plays, so it can be measured.
+export function playChordPattern(
+  ctx: BaseAudioContext,
+  chord: string,
+  when = ctx.currentTime,
+  volume = 0.9,
+  opts: { intervalMs?: number; click?: boolean } = {},
+): void {
+  const bus = createMasterChain(ctx, volume)
+  const beat = (opts.intervalMs ?? 1000) / 1000 / 4 // eighth notes across two beats
+  const pattern = [
+    { at: 0, up: false, level: 1 },
+    { at: beat, up: false, level: 0.85 },
+    { at: beat * 2, up: true, level: 0.65 },
+    { at: beat * 2.5, up: false, level: 0.8 },
+    { at: beat * 3, up: true, level: 0.75 },
+  ]
+  pattern.forEach((step) => {
+    scheduleStrum(ctx, bus, chord, when + step.at, {
+      tail: Math.min(1.2, beat * 4.5),
+      level: step.level,
+      up: step.up,
+    })
+  })
+  scheduleBass(ctx, bus, chord, when, 0.6)
+  if (opts.click) scheduleClick(ctx, bus, when)
+}
+
 export function playChordWithClick(
   ctx: BaseAudioContext,
   chord: string,
@@ -217,7 +246,7 @@ export type AudioLevels = {
 // Render the same graph the buttons play, then report full-band and band-limited
 // numbers over the whole envelope, the sustained body and the attack window.
 export async function renderLevels(
-  kind: 'chord' | 'chord+click' | 'click',
+  kind: 'chord' | 'chord+click' | 'pattern' | 'click',
   chord = 'C',
   volume = 0.9,
 ): Promise<AudioLevels> {
@@ -225,6 +254,7 @@ export async function renderLevels(
   const ctx = new OfflineAudioContext(1, rate * RENDER_SECONDS, rate)
   if (kind === 'chord') playChord(ctx, chord, 0, volume)
   else if (kind === 'chord+click') playChordWithClick(ctx, chord, 0, volume)
+  else if (kind === 'pattern') playChordPattern(ctx, chord, 0, volume, { intervalMs: 1000 })
   else playMetronomeTick(ctx, volume)
   const buffer = await ctx.startRendering()
   const full = stats(buffer.getChannelData(0))
