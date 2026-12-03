@@ -47,6 +47,43 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return body
 }
 
+// ---------- Lyrics lookup ----------
+// Chord-sheet titles arrive in several shapes ("Song - Artist" from search,
+// "SONG CHORDS by Artist" from a tab page). Pull out a title/artist pair that the
+// lyrics lookup can use.
+function parseLyricQuery(raw: string): { title: string; artist: string } {
+  const cleanTitle = (t: string) =>
+    t
+      .replace(/\s*[\(\[](?:feat\.?|ft\.?|with)[^\)\]]*[\)\]]/gi, '')
+      .replace(/\s*-\s*(?:remaster(?:ed)?|live|acoustic|demo|radio edit)\b.*$/i, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim()
+  const t = raw.replace(/\s*@\s*Ultimate-Guitar\.Com\s*$/i, '').trim()
+  const by = t.match(/^(.*?)\s+(?:ALBUM\s+)?(?:CHORDS?|TABS?|BASS|UKULELE)\s+by\s+(.+)$/i)
+  if (by) return { title: cleanTitle(by[1]), artist: by[2].trim() }
+  const dash = t.match(/^(.*?)\s+-\s+(.+)$/)
+  if (dash) return { title: cleanTitle(dash[1]), artist: dash[2].trim() }
+  return { title: cleanTitle(t), artist: '' }
+}
+
+async function loadLyrics(
+  rawTitle: string,
+  artist = '',
+): Promise<{ lang: string; text: string } | null> {
+  const parsed = parseLyricQuery(rawTitle)
+  const title = parsed.title
+  const who = artist || parsed.artist
+  if (!title) return null
+  try {
+    const r = await request<{ lyrics: { lang: string; text: string } | null }>(
+      `/api/lyrics?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(who)}`,
+    )
+    return r.lyrics
+  } catch {
+    return null
+  }
+}
+
 // ---------- Chord diagram SVG ----------
 // Printed-chart style card: note-name chips on the fretboard, interval labels on the
 // right of each row, light dots for the other chord tones, muted "×", red finger numbers.
@@ -490,11 +527,16 @@ function App() {
       text = text.replace(/\[(Intro|Verse|Chorus|Bridge|Outro|Solo|Interlude|Pre-Chorus)\]/gi, '$1')
       text = text.replace(/\r\n/g, '\n')
       const titleGuess = r.title || searchQuery || 'Imported song'
+      // Search results carry a cleaner "Song - Artist" title than the tab page.
+      const meta = parseLyricQuery(
+        searchResults.find((x) => x.url === url)?.title || titleGuess,
+      )
       // extract YouTube id if present
       const ytMatch = text.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([A-Za-z0-9_-]{11})/)
       const song: Song = {
         id: 'tmp-' + Date.now(),
-        title: titleGuess.slice(0, 120),
+        title: (meta.title || titleGuess).slice(0, 120),
+        artist: meta.artist || undefined,
         body: text.slice(0, 50000),
         source: 'web',
         sourceUrl: url,
@@ -502,6 +544,9 @@ function App() {
         createdAt: Date.now(),
         updatedAt: Date.now(),
       }
+      // Attach the words whenever they can be found online.
+      const lyrics = await loadLyrics(meta.title || titleGuess, meta.artist)
+      if (lyrics) song.lyrics = [lyrics]
       setCurrentSong(song)
       setTranspose(0)
       setView('song')
@@ -655,7 +700,7 @@ function App() {
     }
   }
 
-  function makeSongFromUpload() {
+  async function makeSongFromUpload() {
     const body = normalizeChordSheet(uploadText)
     if (!body.trim()) return
     // Most sheets open with the song title; fall back to the file name.
@@ -675,14 +720,19 @@ function App() {
       !isSectionLabel(firstLine) &&
       !/^[|\d\s]+$/.test(firstLine)
     const titleGuess = (looksLikeTitle ? firstLine : fromFile).slice(0, 120)
+    const meta = parseLyricQuery(titleGuess)
     const song: Song = {
       id: 'tmp-' + Date.now(),
-      title: titleGuess,
+      title: meta.title || titleGuess,
+      artist: meta.artist || undefined,
       body,
       source: 'upload',
       createdAt: Date.now(),
       updatedAt: Date.now(),
     }
+    // Attach the words whenever they can be found online.
+    const lyrics = await loadLyrics(meta.title || titleGuess, meta.artist)
+    if (lyrics) song.lyrics = [lyrics]
     setCurrentSong(song)
     setTranspose(0)
     setView('song')
@@ -865,6 +915,33 @@ function App() {
             <label>Transpose <input type="number" value={transpose} onChange={(e) => setTranspose(Number(e.target.value) || 0)} /></label>
           </div>
           <ChordSheet text={displayedBody} onChordClick={setChordModal} />
+          <section className="song-lyrics">
+            <div className="lyrics-head">
+              <h3>Lyrics</h3>
+              <button
+                className="quiet"
+                disabled={busy}
+                onClick={async () => {
+                  if (!currentSong) return
+                  setBusy(true)
+                  setError('')
+                  const lyrics = await loadLyrics(currentSong.title, currentSong.artist)
+                  setBusy(false)
+                  if (lyrics) setCurrentSong({ ...currentSong, lyrics: [lyrics] })
+                  else setError('No lyrics found online for this song.')
+                }}
+              >
+                {currentSong.lyrics?.length ? 'Refresh lyrics from internet' : 'Fetch lyrics from internet'}
+              </button>
+            </div>
+            {currentSong.lyrics?.length ? (
+              currentSong.lyrics.map((l, i) => (
+                <pre key={i} className="lyric-text">{l.text}</pre>
+              ))
+            ) : (
+              <p className="muted">No lyrics attached yet — use the button to look them up.</p>
+            )}
+          </section>
           <div className="player-section">
             <h3>Play-along</h3>
             <PlayAlong song={currentSong} />

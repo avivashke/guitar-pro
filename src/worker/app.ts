@@ -41,6 +41,58 @@ function decodeEntities(input: string): string {
     .replace(/&([a-z]+);/gi, (m, name: string) => ENTITIES[name.toLowerCase()] ?? m)
 }
 
+// Words attached to a chord sheet. lyrics.ovh is free and needs no key; when only
+// a title is known its suggest endpoint supplies the artist.
+async function findLyrics(
+  title: string,
+  artist = '',
+): Promise<{ lyrics: { lang: string; text: string }; artist: string } | null> {
+  const clean = (raw: string) =>
+    raw
+      .replace(/\r\n?/g, '\n')
+      .replace(/^Paroles de la chanson.*?\n/i, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+
+  const lookup = async (a: string, t: string): Promise<string | null> => {
+    if (!a || !t) return null
+    try {
+      const res = await fetch(
+        `https://api.lyrics.ovh/v1/${encodeURIComponent(a)}/${encodeURIComponent(t)}`,
+        { headers: { Accept: 'application/json' } },
+      )
+      if (!res.ok) return null
+      const data = (await res.json().catch(() => null)) as { lyrics?: string } | null
+      const text = data?.lyrics ? clean(data.lyrics) : ''
+      return text.length > 20 ? text : null
+    } catch {
+      return null
+    }
+  }
+
+  const found = await lookup(artist, title)
+  if (found) return { lyrics: { lang: 'en', text: found }, artist }
+  try {
+    const res = await fetch(
+      `https://api.lyrics.ovh/suggest/${encodeURIComponent(`${title} ${artist}`.trim())}`,
+      { headers: { Accept: 'application/json' } },
+    )
+    const data = (await res.json().catch(() => null)) as
+      | { data?: { title?: string; artist?: { name?: string } }[] }
+      | null
+    for (const hit of (data?.data ?? []).slice(0, 3)) {
+      const hitTitle = hit.title?.trim()
+      const hitArtist = hit.artist?.name?.trim()
+      if (!hitTitle || !hitArtist) continue
+      const text = await lookup(hitArtist, hitTitle)
+      if (text) return { lyrics: { lang: 'en', text }, artist: hitArtist }
+    }
+  } catch {
+    // no lyrics found
+  }
+  return null
+}
+
 const GUEST_COOKIE = 'gp_guest'
 const GUEST_ID = /^[0-9a-f-]{36}$/i
 
@@ -196,6 +248,21 @@ export function createApp(
     }
   })
 
+  // Lyrics lookup: public proxy so a song can pair its chords with the words.
+  // lyrics.ovh is free and needs no key; when only a title is known its suggest
+  // endpoint supplies the artist.
+  app.get('/api/lyrics', async (c) => {
+    const title = (c.req.query('title') || '').trim()
+    const artist = (c.req.query('artist') || '').trim()
+    if (!title) return c.json({ lyrics: null }, 400)
+    const found = await findLyrics(title, artist)
+    return c.json(
+      found
+        ? { lyrics: found.lyrics, artist: found.artist, title, source: 'lyrics.ovh' }
+        : { lyrics: null },
+    )
+  })
+
   // Authenticated song routes
   app.use('/api/songs/*', async (c, next) => {
     const user = await identify(c)
@@ -257,6 +324,15 @@ export function createApp(
     if (!songBody) return c.json({ error: 'Body required.' }, 400)
     if (title.length > 200) return c.json({ error: 'Title too long.' }, 400)
     if (songBody.length > 200000) return c.json({ error: 'Body too long.' }, 400)
+    const lyrics = Array.isArray(body.lyrics)
+      ? body.lyrics.filter(
+          (l) =>
+            l &&
+            typeof l === 'object' &&
+            typeof (l as { lang?: unknown }).lang === 'string' &&
+            typeof (l as { text?: unknown }).text === 'string',
+        )
+      : undefined
     const now = Date.now()
     const song = {
       id: crypto.randomUUID(),
@@ -272,7 +348,7 @@ export function createApp(
       sourceUrl: body.sourceUrl ? String(body.sourceUrl).trim().slice(0, 500) : undefined,
       audioUrl: body.audioUrl ? String(body.audioUrl).trim().slice(0, 500) : undefined,
       youtubeId: body.youtubeId ? String(body.youtubeId).trim().slice(0, 50) : undefined,
-      lyrics: body.lyrics !== undefined ? body.lyrics : undefined,
+      lyrics: lyrics ? JSON.stringify(lyrics) : undefined,
       folderId: body.folderId !== undefined ? body.folderId : undefined,
       createdAt: now,
       updatedAt: now,
@@ -303,7 +379,7 @@ export function createApp(
         now,
       )
       .run()
-    return c.json({ song }, 201)
+    return c.json({ song: { ...song, lyrics } }, 201)
   })
 
   // Multipart document upload endpoint
@@ -379,12 +455,23 @@ export function createApp(
         !/^[|\d\s]+$/.test(firstLine)
       const title = (looksLikeTitle ? firstLine : fromFile).slice(0, 200)
 
+      // Attach the words when they exist online, so the saved song pairs its
+      // chords with the lyrics.
+      let lyrics: { lang: string; text: string }[] | null = null
+      try {
+        const found = await findLyrics(title)
+        if (found) lyrics = [found.lyrics]
+      } catch {
+        // keep the import when the lyrics service is unreachable
+      }
+
       const now = Date.now()
       const song = {
         id: crypto.randomUUID(),
         ownerSub: c.get('user').sub,
         title,
         body: text,
+        lyrics: lyrics ? JSON.stringify(lyrics) : null,
         source: 'upload',
         createdAt: now,
         updatedAt: now,
@@ -406,7 +493,7 @@ export function createApp(
           null,
           null,
           song.body,
-          null,
+          song.lyrics,
           song.source,
           null,
           null,
@@ -417,7 +504,7 @@ export function createApp(
         )
         .run()
 
-      return c.json({ song }, 201)
+      return c.json({ song: { ...song, lyrics: lyrics ?? undefined } }, 201)
     } catch (e) {
       return c.json({ error: `Upload failed: ${String(e)}` }, 500)
     }
@@ -758,11 +845,21 @@ export function createApp(
 
           // Create song from file content
           const now = Date.now()
+          const title = file.name.replace(/\.[^.]+$/, '').trim().slice(0, 200)
+          // Attach the words when the file name identifies a song with lyrics online.
+          let lyrics: string | null = null
+          try {
+            const found = await findLyrics(title)
+            if (found) lyrics = JSON.stringify([found.lyrics])
+          } catch {
+            // ignore lookup failures
+          }
           const song = {
             id: crypto.randomUUID(),
             ownerSub: c.get('user').sub,
-            title: file.name.replace(/\.[^.]+$/, '').trim().slice(0, 200),
+            title,
             body: text.slice(0, 200000),
+            lyrics,
             source: 'onedrive',
             sourceUrl: `onedrive://${file.id}`,
             folderId: body.folderId,
@@ -786,7 +883,7 @@ export function createApp(
               null,
               null,
               song.body,
-              null,
+              song.lyrics,
               song.source,
               song.sourceUrl,
               null,
