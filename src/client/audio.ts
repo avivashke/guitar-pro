@@ -12,31 +12,31 @@ export function chordMidiNotes(chord: string): number[] {
   })
 }
 
-// Master chain shared by every sound the app makes. The compressor evens out the
-// summed chord tones, and the limiter holds the peak just under full scale so it is
-// loud on laptop speakers without distorting.
+// A soft-clip curve for the final stage. DynamicsCompressor was measured to crush
+// short transients (a 40 ms click dropped by ~26 dB), so loudness is set by gain and
+// the waveshaper only rounds off peaks at full scale.
+function softClipCurve() {
+  const points = 2048
+  const curve = new Float32Array(points)
+  const k = 1.6
+  const norm = Math.tanh(k)
+  for (let i = 0; i < points; i++) {
+    const x = (i / (points - 1)) * 2 - 1
+    curve[i] = Math.tanh(k * x) / norm
+  }
+  return curve
+}
+
+// Master chain shared by every sound the app makes: volume slider -> soft clip ->
+// destination. Levels are normalised per chord in scheduleStrum, so the peak sits
+// near full scale without distortion.
 export function createMasterChain(ctx: BaseAudioContext, volume: number): GainNode {
   const bus = ctx.createGain()
   bus.gain.value = Math.max(0, volume)
-
-  const comp = ctx.createDynamicsCompressor()
-  comp.threshold.value = -12
-  comp.knee.value = 12
-  comp.ratio.value = 5
-  comp.attack.value = 0.003
-  comp.release.value = 0.25
-
-  const limiter = ctx.createDynamicsCompressor()
-  limiter.threshold.value = -2
-  limiter.knee.value = 0
-  limiter.ratio.value = 20
-  limiter.attack.value = 0.001
-  limiter.release.value = 0.1
-
-  const out = ctx.createGain()
-  out.gain.value = 1
-
-  bus.connect(comp).connect(limiter).connect(out).connect(ctx.destination)
+  const shaper = ctx.createWaveShaper()
+  shaper.curve = softClipCurve()
+  shaper.oversample = '2x'
+  bus.connect(shaper).connect(ctx.destination)
   return bus
 }
 
@@ -50,6 +50,9 @@ export function scheduleStrum(
 ): void {
   const midis = chordMidiNotes(chord)
   if (!midis.length) return
+  // Normalise by the number of notes so the summed chord peaks near full scale
+  // instead of shrinking for bigger chords or clipping for smaller ones.
+  const peak = Math.min(1.15, 0.5 + 0.25 * midis.length) / midis.length
   midis.forEach((m, i) => {
     const freq = 440 * Math.pow(2, (m - 69) / 12)
     const start = when + i * 0.018
@@ -61,9 +64,8 @@ export function scheduleStrum(
     filter.type = 'lowpass'
     filter.frequency.setValueAtTime(3000, start)
     filter.frequency.exponentialRampToValueAtTime(800, start + 0.9)
-    // Full per-note level; the limiter downstream is what keeps the sum in range.
     gain.gain.setValueAtTime(0.0001, start)
-    gain.gain.exponentialRampToValueAtTime(0.55, start + 0.012)
+    gain.gain.exponentialRampToValueAtTime(peak, start + 0.012)
     gain.gain.exponentialRampToValueAtTime(0.0001, start + 2.1)
     osc.connect(filter).connect(gain).connect(bus)
     osc.start(start)
@@ -75,7 +77,7 @@ export function scheduleClick(ctx: BaseAudioContext, bus: AudioNode, when: numbe
   const osc = ctx.createOscillator()
   const gain = ctx.createGain()
   osc.frequency.value = 1200
-  gain.gain.setValueAtTime(0.5, when)
+  gain.gain.setValueAtTime(0.9, when)
   gain.gain.exponentialRampToValueAtTime(0.001, when + 0.04)
   osc.connect(gain).connect(bus)
   osc.start(when)
