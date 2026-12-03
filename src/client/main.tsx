@@ -1352,7 +1352,7 @@ function YouTubePlaylist({ song }: { song: Song }) {
           className="yt-frame"
           src={`https://www.youtube-nocookie.com/embed/${selected}?rel=0`}
           title={`${queryBase} — YouTube player`}
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
           allowFullScreen
         />
       )}
