@@ -22,6 +22,7 @@ import {
   readLiveMeter,
   recordLive,
   renderLevels,
+  renderProgression,
 } from './audio'
 import { JAZZ_SONGS, JAZZ_CATEGORIES, type JazzCategory } from './jazz'
 import {
@@ -1472,7 +1473,7 @@ function PlayAlong({ song }: { song: Song }) {
 
 // Measurement hook: renders the same graph the buttons play, offline, and returns
 // real peak/RMS numbers (used by the automated loudness check).
-;(window as any).__gpAudioProbe = { renderLevels }
+;(window as any).__gpAudioProbe = { renderLevels, renderProgression }
 // Live meter: reads the AnalyserNodes attached to the same master chain the UI plays
 // through, so the real Play button can be measured rather than a separate probe.
 ;(window as any).__gpLiveMeter = { read: readLiveMeter, record: recordLive }

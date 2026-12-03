@@ -126,14 +126,32 @@ export async function recordLive(
   ms = 2600,
 ): Promise<{ maxPeakDb: number; avgBandRmsDb: number; samples: number }> {
   startLiveCapture()
-  await new Promise((resolve) => setTimeout(resolve, ms))
+  // Poll as well, so the recording still reports when the audio-driven callback is
+  // unavailable (some browsers only dispatch it while the tab is visible).
+  let pollPeak = 0
+  let pollSum = 0
+  let polls = 0
+  const started = performance.now()
+  while (performance.now() - started < ms) {
+    const reading = readLiveMeter()
+    if (reading) {
+      pollPeak = Math.max(pollPeak, Math.pow(10, reading.peakDb / 20))
+      if (reading.bandRmsDb > -180) {
+        pollSum += Math.pow(10, reading.bandRmsDb / 20)
+        polls++
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 40))
+  }
   const taken = capture
   const bandCount = taken?.bandCount ?? 0
-  const avg = bandCount && taken ? taken.bandSum / bandCount : 0
+  const captureAvg = bandCount && taken ? taken.bandSum / bandCount : 0
+  const captureRms = Math.sqrt(captureAvg)
+  const pollRms = polls ? pollSum / polls : 0
   return {
-    maxPeakDb: taken ? toDb(taken.peak) : -180,
-    avgBandRmsDb: toDb(avg),
-    samples: bandCount,
+    maxPeakDb: toDb(Math.max(taken?.peak ?? 0, pollPeak)),
+    avgBandRmsDb: toDb(Math.max(captureRms, pollRms)),
+    samples: bandCount + polls,
   }
 }
 
@@ -459,5 +477,44 @@ export async function renderLevels(
     peakOk,
     loudEnough,
     meetsTarget: peakOk && loudEnough,
+  }
+}
+
+// Render a chord progression exactly the way the play-along plays it, so a sequence
+// of chord changes can be measured on the same graph the UI uses.
+export type ProgressionLevels = {
+  peakDb: number
+  bandRmsDb: number
+  perChord: { chord: string; peakDb: number; bandRmsDb: number }[]
+}
+
+export async function renderProgression(
+  chords: string[],
+  volume = 0.9,
+  intervalMs = 1000,
+): Promise<ProgressionLevels> {
+  const rate = 44100
+  const seconds = (chords.length * intervalMs) / 1000 + 1
+  const ctx = new OfflineAudioContext(1, Math.ceil(rate * seconds), rate)
+  chords.forEach((chord, i) =>
+    playChordPattern(ctx, chord, (i * intervalMs) / 1000, volume, { intervalMs }),
+  )
+  const buffer = await ctx.startRendering()
+  const fullData = buffer.getChannelData(0)
+  const band = await bandLimit(buffer)
+  const bandData = band.getChannelData(0)
+  return {
+    peakDb: stats(fullData).peakDb,
+    bandRmsDb: stats(bandData).rmsDb,
+    perChord: chords.map((chord, i) => ({
+      chord,
+      peakDb: stats(fullData, rate * ((i * intervalMs) / 1000), rate * (((i + 1) * intervalMs) / 1000))
+        .peakDb,
+      bandRmsDb: stats(
+        bandData,
+        rate * ((i * intervalMs) / 1000),
+        rate * (((i + 1) * intervalMs) / 1000),
+      ).rmsDb,
+    })),
   }
 }
