@@ -112,29 +112,26 @@ export function readLiveMeter(): { peakDb: number; bandRmsDb: number } | null {
   return { peakDb: toDb(peak), bandRmsDb: toDb(rms) }
 }
 
+// Capture accumulator fed on the audio thread's schedule, so it keeps working even
+// when the browser tab is hidden and timers are throttled.
+let capture: { peak: number; bandSum: number; bandCount: number } | null = null
+
+export function startLiveCapture(): void {
+  capture = { peak: 0, bandSum: 0, bandCount: 0 }
+}
+
 // Poll the live graph while real playback runs, and report the loudest peak plus
 // the average guitar-band level across the recording.
 export async function recordLive(
   ms = 2600,
 ): Promise<{ maxPeakDb: number; avgBandRmsDb: number; samples: number }> {
-  let maxPeak = 0
-  let bandSum = 0
-  let bandCount = 0
-  const started = performance.now()
-  while (performance.now() - started < ms) {
-    const reading = readLiveMeter()
-    if (reading) {
-      maxPeak = Math.max(maxPeak, reading.peakDb)
-      if (reading.bandRmsDb > -180) {
-        bandSum += Math.pow(10, reading.bandRmsDb / 20)
-        bandCount++
-      }
-    }
-    await new Promise((resolve) => setTimeout(resolve, 40))
-  }
-  const avg = bandCount ? bandSum / bandCount : 0
+  startLiveCapture()
+  await new Promise((resolve) => setTimeout(resolve, ms))
+  const taken = capture
+  const bandCount = taken?.bandCount ?? 0
+  const avg = bandCount && taken ? taken.bandSum / bandCount : 0
   return {
-    maxPeakDb: maxPeak,
+    maxPeakDb: taken ? toDb(taken.peak) : -180,
     avgBandRmsDb: toDb(avg),
     samples: bandCount,
   }
@@ -180,6 +177,34 @@ export function createMasterChain(ctx: BaseAudioContext, volume: number): GainNo
   liveBand = band
   liveFullData = new Float32Array(full.fftSize)
   liveBandData = new Float32Array(band.fftSize)
+
+  // Real playback (not an offline render): read the analysers from an audio-driven
+  // callback so hidden-tab timer throttling cannot starve the measurement.
+  if (typeof AudioContext !== 'undefined' && ctx instanceof AudioContext) {
+    const processor = ctx.createScriptProcessor(1024, 1, 1)
+    const silent = ctx.createGain()
+    silent.gain.value = 0
+    out.connect(processor)
+    processor.connect(silent)
+    silent.connect(ctx.destination)
+    const fullBuf = liveFullData
+    const bandBuf = liveBandData
+    processor.onaudioprocess = () => {
+      if (!capture) return
+      full.getFloatTimeDomainData(fullBuf)
+      band.getFloatTimeDomainData(bandBuf)
+      let peak = 0
+      for (let i = 0; i < fullBuf.length; i++) {
+        const v = Math.abs(fullBuf[i])
+        if (v > peak) peak = v
+      }
+      if (peak > capture.peak) capture.peak = peak
+      let sum = 0
+      for (let i = 0; i < bandBuf.length; i++) sum += bandBuf[i] * bandBuf[i]
+      capture.bandSum += sum / bandBuf.length
+      capture.bandCount++
+    }
+  }
   return bus
 }
 
