@@ -1301,19 +1301,27 @@ function YouTubePlaylist({ song }: { song: Song }) {
       const found: { id: string; title: string; channel: string; thumbnail: string }[] = []
       const seen = new Set<string>()
       for (const q of queries) {
-        try {
-          const r = await request<{ videos: typeof found }>(
-            `/api/youtube?q=${encodeURIComponent(q)}`,
-          )
-          // Take a few from each query so the list mixes the original recording
-          // with covers by other players instead of being all originals.
-          for (const v of r.videos.slice(0, 4)) {
-            if (seen.has(v.id)) continue
-            seen.add(v.id)
-            found.push(v)
+        // YouTube occasionally answers a search with an empty page; one retry
+        // keeps the original recording from dropping out of the playlist.
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const r = await request<{ videos: typeof found }>(
+              `/api/youtube?q=${encodeURIComponent(q)}`,
+            )
+            if (r.videos.length) {
+              // Take a few from each query so the list mixes the original
+              // recording with covers by other players.
+              for (const v of r.videos.slice(0, 4)) {
+                if (seen.has(v.id)) continue
+                seen.add(v.id)
+                found.push(v)
+              }
+              break
+            }
+          } catch {
+            // retry below
           }
-        } catch {
-          // try the next query
+          await new Promise((res) => setTimeout(res, 350))
         }
         if (found.length >= 12) break
       }
