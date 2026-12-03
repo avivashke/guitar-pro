@@ -611,11 +611,36 @@ function App() {
     setView('song')
   }
 
+  // A song saved before lyrics support, or imported from a document that only
+  // carried chords, still gets its words when it is opened: look them up once and
+  // persist them so the next open (or reload) shows them without another lookup.
+  async function attachMissingLyrics(song: Song) {
+    const lyrics = await loadLyrics(song.title, song.artist)
+    if (!lyrics) return
+    const withWords = { ...song, lyrics: [lyrics], updatedAt: Date.now() }
+    setCurrentSong((cur) =>
+      cur && cur.id === song.id && !cur.lyrics?.length ? withWords : cur,
+    )
+    if (song.id.startsWith('tmp-')) return
+    setSongs((prev) => prev.map((s) => (s.id === song.id ? withWords : s)))
+    try {
+      const r = await request<{ song: Song }>(`/api/songs/${song.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lyrics: [lyrics] }),
+      })
+      setSongs((prev) => prev.map((s) => (s.id === r.song.id ? r.song : s)))
+    } catch {
+      // The words still show in this session; saving manually retries the write.
+    }
+  }
+
   async function loadSong(s: Song) {
     setCurrentSong(s)
     setTranspose(0)
     setCapo(s.capo || 0)
     setView('song')
+    if (!s.lyrics?.length) void attachMissingLyrics(s)
   }
 
   async function deleteSong(id: string) {
