@@ -205,7 +205,7 @@ export function scheduleStrum(
   ordered.forEach((m, i) => {
     const freq = 440 * Math.pow(2, (m - 69) / 12)
     const jitter = (Math.random() - 0.5) * 0.007
-    const start = when + i * (opts.up ? 0.011 : 0.013) + jitter
+    const start = Math.max(0, when + i * (opts.up ? 0.011 : 0.013) + jitter)
 
     const buffer = pluckBuffer(ctx, freq, Math.min(2.4, tail + 0.4), 0.985)
     const src = ctx.createBufferSource()
