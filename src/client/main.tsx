@@ -93,6 +93,10 @@ async function loadLyrics(
   }
 }
 
+// Standard tuning string names, low to high, used by the diagrams and the modal.
+const STRING_NAMES = ['E', 'A', 'D', 'G', 'B', 'e']
+const STRING_NAMES_LONG = ['low E', 'A', 'D', 'G', 'B', 'high e']
+
 // ---------- Chord diagram SVG ----------
 // Printed-chart style card: note-name chips on the fretboard, interval labels on the
 // right of each row, light dots for the other chord tones, muted "×", red finger numbers.
@@ -101,7 +105,7 @@ function ChordDiagram({ voicing, name }: { voicing: ChordVoicing; name: string }
   const baseFret = voicing.baseFret || 1
   const startFret = baseFret > 1 ? baseFret : 1
   const numFrets = 5
-  const w = 226, h = 218
+  const w = 226, h = 248
   const left = 30, top = 56
   const stringSpacing = 23
   const fretSpacing = 26
@@ -193,8 +197,8 @@ function ChordDiagram({ voicing, name }: { voicing: ChordVoicing; name: string }
         const x = left + i * stringSpacing
         if (f === 'x') return (
           <g key={'m' + i}>
-            <line x1={x - 5} y1={top - 20} x2={x + 5} y2={top - 10} stroke="#a39d90" strokeWidth={2} strokeLinecap="round" />
-            <line x1={x - 5} y1={top - 10} x2={x + 5} y2={top - 20} stroke="#a39d90" strokeWidth={2} strokeLinecap="round" />
+            <line x1={x - 5} y1={top - 20} x2={x + 5} y2={top - 10} stroke="#b3452f" strokeWidth={2.2} strokeLinecap="round" />
+            <line x1={x - 5} y1={top - 10} x2={x + 5} y2={top - 20} stroke="#b3452f" strokeWidth={2.2} strokeLinecap="round" />
           </g>
         )
         if (f === 0) return <circle key={'o' + i} cx={x} cy={top - 15} r={4.5} fill="none" stroke="#8d8779" strokeWidth={1.6} />
@@ -241,6 +245,23 @@ function ChordDiagram({ voicing, name }: { voicing: ChordVoicing; name: string }
       {cells.map((c) => c.finger ? (
         <text key={'g' + c.i} x={c.x} y={top + boardH + 17} fontSize={9.5} fontWeight={600} textAnchor="middle" fill="#b3452f">{c.finger}</text>
       ) : null)}
+      {/* string names: red and struck through when the string is muted, so it is
+          unambiguous which strings sound and which are blocked */}
+      {STRING_NAMES.map((label, i) => {
+        const x = left + i * stringSpacing
+        const mutedString = frets[i] === 'x'
+        return (
+          <g key={'sn' + i}>
+            <text x={x} y={top + boardH + 33} fontSize={9} fontWeight={mutedString ? 700 : 500} textAnchor="middle" fill={mutedString ? '#b3452f' : '#7c776c'}>{label}</text>
+            {mutedString && (
+              <line x1={x - 6} y1={top + boardH + 30} x2={x + 6} y2={top + boardH + 30} stroke="#b3452f" strokeWidth={1.4} strokeLinecap="round" />
+            )}
+          </g>
+        )
+      })}
+      <text x={w / 2} y={h - 8} fontSize={9} textAnchor="middle" fill="#8d8779">
+        ○ open · ● fretted · × muted (don&apos;t play)
+      </text>
     </svg>
   )
 }
@@ -260,6 +281,8 @@ function ChordModal({ chord, onClose, lyrics }: LyricModalProps) {
   const ivs = chordIntervals(chord)
   const theory = chordTheory(chord)
   const [showTheory, setShowTheory] = useState(false)
+  const playedStrings = v.frets.flatMap((f, i) => (f === 'x' ? [] : [STRING_NAMES_LONG[i]]))
+  const mutedStrings = v.frets.flatMap((f, i) => (f === 'x' ? [STRING_NAMES_LONG[i]] : []))
 
   function playChordSound() {
     try {
@@ -293,6 +316,8 @@ function ChordModal({ chord, onClose, lyrics }: LyricModalProps) {
               <p><strong>Notes:</strong> {notes.join(' – ')}</p>
               <p><strong>Intervals:</strong> {ivs.join(', ')}</p>
               <p><strong>Fingering (strings low→high):</strong> {v.frets.map((f) => (f === 'x' ? 'x' : f)).join(' ')}</p>
+              <p><strong>Played strings:</strong> {playedStrings.join(', ') || 'none'}{playedStrings.length < 6 ? '' : ' (all six)'}</p>
+              <p><strong>Muted strings:</strong> {mutedStrings.length ? mutedStrings.join(', ') : 'none'}</p>
               <button onClick={() => setShowTheory((s) => !s)}>
                 {showTheory ? 'Hide theory' : 'Expand theory & positions'}
               </button>
