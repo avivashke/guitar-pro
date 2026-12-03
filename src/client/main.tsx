@@ -1305,7 +1305,9 @@ function YouTubePlaylist({ song }: { song: Song }) {
           const r = await request<{ videos: typeof found }>(
             `/api/youtube?q=${encodeURIComponent(q)}`,
           )
-          for (const v of r.videos) {
+          // Take a few from each query so the list mixes the original recording
+          // with covers by other players instead of being all originals.
+          for (const v of r.videos.slice(0, 4)) {
             if (seen.has(v.id)) continue
             seen.add(v.id)
             found.push(v)
