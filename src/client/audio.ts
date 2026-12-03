@@ -197,12 +197,17 @@ export function scheduleStrum(
   const tail = opts.tail ?? NOTE_TAIL
   const level = opts.level ?? 1
   const ordered = opts.up ? [...midis].reverse() : midis
-  const amp = (1.35 / Math.sqrt(midis.length)) * level
+  const amp = (1.5 / Math.sqrt(midis.length)) * level
+  // Body resonance: a quiet sustained layer under the pluck, the way a guitar's
+  // soundboard keeps ringing after the string is struck. This is what carries the
+  // chord in the 300 Hz - 4 kHz band without turning the strum into a synth pad.
+  const bodyAmp = (0.72 / midis.length) * level
   ordered.forEach((m, i) => {
     const freq = 440 * Math.pow(2, (m - 69) / 12)
     const jitter = (Math.random() - 0.5) * 0.007
     const start = when + i * (opts.up ? 0.011 : 0.013) + jitter
-    const buffer = pluckBuffer(ctx, freq, Math.min(2.4, tail + 0.4), 0.99)
+
+    const buffer = pluckBuffer(ctx, freq, Math.min(2.4, tail + 0.4), 0.985)
     const src = ctx.createBufferSource()
     src.buffer = buffer
     // Slight detune per string so repeated strums are never identical.
@@ -215,6 +220,27 @@ export function scheduleStrum(
     src.connect(gain).connect(bus)
     src.start(start)
     src.stop(start + tail + 0.05)
+
+    // The body follows each string's own pitch, with an octave for presence on
+    // small speakers and a slow swell so it never sounds like a flat tone.
+    ;[
+      { ratio: 1, level: 1 },
+      { ratio: 2, level: 0.35 },
+    ].forEach((layer) => {
+      const osc = ctx.createOscillator()
+      const bodyGain = ctx.createGain()
+      osc.type = 'triangle'
+      osc.frequency.value = freq * layer.ratio
+      const peak = bodyAmp * layer.level
+      bodyGain.gain.setValueAtTime(0.0001, start)
+      bodyGain.gain.exponentialRampToValueAtTime(peak, start + 0.03)
+      bodyGain.gain.exponentialRampToValueAtTime(peak * 0.8, start + 0.35)
+      bodyGain.gain.exponentialRampToValueAtTime(peak * 0.45, start + Math.min(1.2, tail * 0.6))
+      bodyGain.gain.exponentialRampToValueAtTime(0.0001, start + tail)
+      osc.connect(bodyGain).connect(bus)
+      osc.start(start)
+      osc.stop(start + tail + 0.05)
+    })
   })
 }
 
