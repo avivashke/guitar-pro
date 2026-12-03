@@ -16,6 +16,7 @@ import {
 } from './chords'
 import type { Song, Session } from '../shared/types'
 import { detectPitch, noteForFrequency } from '../shared/pitch'
+import { lyricsWithChords } from './align'
 import {
   ISRAELI_CATEGORIES,
   ISRAELI_SONGS,
@@ -881,6 +882,12 @@ function App() {
         (s.title + ' ' + s.artist + ' ' + s.style).toLowerCase().includes(israeliFilter)),
   )
   const displayedBody = currentSong ? (transpose !== 0 ? transposeSheet(currentSong.body, transpose) : currentSong.body) : ''
+  // A sheet with only changes and a separate lyrics block become one sing-along
+  // sheet: the chords are placed over the words from the lyrics lookup.
+  const primaryLyrics = currentSong?.lyrics?.[0]?.text
+  const chordedLyrics =
+    currentSong && primaryLyrics ? lyricsWithChords(displayedBody, primaryLyrics) : null
+  const sheetBody = chordedLyrics ?? displayedBody
 
   return (
     <main>
@@ -973,7 +980,7 @@ function App() {
             <label>Capo <input type="number" value={capo} onChange={(e) => setCapo(Number(e.target.value) || 0)} /></label>
             <label>Transpose <input type="number" value={transpose} onChange={(e) => setTranspose(Number(e.target.value) || 0)} /></label>
           </div>
-          <ChordSheet text={displayedBody} onChordClick={setChordModal} />
+          <ChordSheet text={sheetBody} onChordClick={setChordModal} />
           <section className="song-lyrics">
             <div className="lyrics-head">
               <h3>Lyrics</h3>
@@ -993,10 +1000,25 @@ function App() {
                 {currentSong.lyrics?.length ? 'Refresh lyrics from internet' : 'Fetch lyrics from internet'}
               </button>
             </div>
+            {chordedLyrics && (
+              <p className="muted">
+                The chords in the sheet above are placed over these words — check the
+                placement against the recording.
+              </p>
+            )}
             {currentSong.lyrics?.length ? (
-              currentSong.lyrics.map((l, i) => (
-                <pre key={i} className="lyric-text">{l.text}</pre>
-              ))
+              chordedLyrics ? (
+                <details className="raw-text">
+                  <summary>Original lyrics text</summary>
+                  {currentSong.lyrics.map((l, i) => (
+                    <pre key={i} className="lyric-text">{l.text}</pre>
+                  ))}
+                </details>
+              ) : (
+                currentSong.lyrics.map((l, i) => (
+                  <pre key={i} className="lyric-text">{l.text}</pre>
+                ))
+              )
             ) : (
               <p className="muted">No lyrics attached yet — use the button to look them up.</p>
             )}
