@@ -201,7 +201,7 @@ export function scheduleStrum(
   // Body resonance: a quiet sustained layer under the pluck, the way a guitar's
   // soundboard keeps ringing after the string is struck. This is what carries the
   // chord in the 300 Hz - 4 kHz band without turning the strum into a synth pad.
-  const bodyAmp = (0.72 / midis.length) * level
+  const bodyAmp = (1.05 / midis.length) * level
   ordered.forEach((m, i) => {
     const freq = 440 * Math.pow(2, (m - 69) / 12)
     const jitter = (Math.random() - 0.5) * 0.007
@@ -234,8 +234,8 @@ export function scheduleStrum(
       const peak = bodyAmp * layer.level
       bodyGain.gain.setValueAtTime(0.0001, start)
       bodyGain.gain.exponentialRampToValueAtTime(peak, start + 0.03)
-      bodyGain.gain.exponentialRampToValueAtTime(peak * 0.8, start + 0.35)
-      bodyGain.gain.exponentialRampToValueAtTime(peak * 0.45, start + Math.min(1.2, tail * 0.6))
+      bodyGain.gain.exponentialRampToValueAtTime(peak * 0.68, start + 0.35)
+      bodyGain.gain.exponentialRampToValueAtTime(peak * 0.42, start + Math.min(1.2, tail * 0.6))
       bodyGain.gain.exponentialRampToValueAtTime(0.0001, start + tail)
       osc.connect(bodyGain).connect(bus)
       osc.start(start)
