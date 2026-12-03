@@ -236,6 +236,53 @@ function ChordDiagram({ voicing, name }: { voicing: ChordVoicing; name: string }
   )
 }
 
+// ---------- Audio ----------
+const NOTE_PCS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
+
+function chordMidiNotes(chord: string): number[] {
+  return chordNotes(chord).map((n) => {
+    const pc = NOTE_PCS.indexOf(n)
+    return 60 + ((pc - 0 + 12) % 12)
+  })
+}
+
+// A warm strummed-chord synth: sawtooth through a closing low-pass filter, which is
+// much louder and fuller than the old beeps on laptop speakers. A compressor keeps
+// the stacked notes from clipping.
+function strumChord(
+  ctx: AudioContext,
+  chord: string,
+  when = ctx.currentTime,
+  volume = 0.5,
+) {
+  const midis = chordMidiNotes(chord)
+  if (!midis.length) return
+  const master = ctx.createGain()
+  master.gain.value = volume
+  const comp = ctx.createDynamicsCompressor()
+  comp.threshold.value = -18
+  comp.ratio.value = 6
+  master.connect(comp).connect(ctx.destination)
+  midis.forEach((m, i) => {
+    const freq = 440 * Math.pow(2, (m - 69) / 12)
+    const start = when + i * 0.018
+    const osc = ctx.createOscillator()
+    const filter = ctx.createBiquadFilter()
+    const gain = ctx.createGain()
+    osc.type = 'sawtooth'
+    osc.frequency.value = freq
+    filter.type = 'lowpass'
+    filter.frequency.setValueAtTime(2800, start)
+    filter.frequency.exponentialRampToValueAtTime(700, start + 0.9)
+    gain.gain.setValueAtTime(0.0001, start)
+    gain.gain.exponentialRampToValueAtTime(0.4, start + 0.012)
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 2.2)
+    osc.connect(filter).connect(gain).connect(master)
+    osc.start(start)
+    osc.stop(start + 2.3)
+  })
+}
+
 // ---------- Chord modal ----------
 interface LyricModalProps {
   chord: string
@@ -255,30 +302,9 @@ function ChordModal({ chord, onClose, lyrics }: LyricModalProps) {
   function playChord() {
     try {
       const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
-      const now = ctx.currentTime
-      const freqs = notes.map((n) => {
-        const idx = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'].indexOf(n)
-        return 261.63 * Math.pow(2, (idx - 0) / 12) // rough; better compute from MIDI
-      })
-      // compute proper freqs from voicing? use notes at octave 4
-      const baseMidi = 60 // C4
-      const midiNotes = notes.map((n) => {
-        const pc = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'].indexOf(n)
-        return baseMidi + ((pc - 0 + 12) % 12)
-      })
-      midiNotes.forEach((m, i) => {
-        const freq = 440 * Math.pow(2, (m - 69) / 12)
-        const osc = ctx.createOscillator()
-        const gain = ctx.createGain()
-        osc.type = 'triangle'
-        osc.frequency.value = freq
-        gain.gain.setValueAtTime(0.0001, now + i * 0.05)
-        gain.gain.exponentialRampToValueAtTime(0.15, now + i * 0.05 + 0.02)
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.5)
-        osc.connect(gain).connect(ctx.destination)
-        osc.start(now + i * 0.05)
-        osc.stop(now + 1.6)
-      })
+      void ctx.resume()
+      strumChord(ctx, chord, ctx.currentTime, 0.9)
+      window.setTimeout(() => void ctx.close(), 3000)
     } catch {}
   }
 
@@ -971,6 +997,10 @@ function App() {
             <h3>Play-along</h3>
             <PlayAlong song={currentSong} />
           </div>
+          <div className="player-section">
+            <h3>YouTube playlist — original & covers</h3>
+            <YouTubePlaylist song={currentSong} />
+          </div>
         </div>
       )}
       {view === 'song' && !currentSong && (
@@ -1251,15 +1281,106 @@ function App() {
   )
 }
 
+// Original recording plus covers by other players, played inside the app.
+function YouTubePlaylist({ song }: { song: Song }) {
+  const queryBase = [song.title, song.artist].filter(Boolean).join(' ')
+  const [videos, setVideos] = useState<
+    { id: string; title: string; channel: string; thumbnail: string }[]
+  >([])
+  const [selected, setSelected] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(queryBase)}`
+
+  useEffect(() => {
+    let live = true
+    setLoading(true)
+    setVideos([])
+    setSelected(null)
+    async function load() {
+      const queries = [queryBase, `${queryBase} cover`, `${queryBase} guitar cover`]
+      const found: { id: string; title: string; channel: string; thumbnail: string }[] = []
+      const seen = new Set<string>()
+      for (const q of queries) {
+        try {
+          const r = await request<{ videos: typeof found }>(
+            `/api/youtube?q=${encodeURIComponent(q)}`,
+          )
+          for (const v of r.videos) {
+            if (seen.has(v.id)) continue
+            seen.add(v.id)
+            found.push(v)
+          }
+        } catch {
+          // try the next query
+        }
+        if (found.length >= 12) break
+      }
+      if (!live) return
+      setVideos(found.slice(0, 12))
+      setSelected(found[0]?.id ?? null)
+      setLoading(false)
+    }
+    void load()
+    return () => {
+      live = false
+    }
+  }, [queryBase])
+
+  if (loading) return <p className="muted">Looking up YouTube performances…</p>
+  if (!videos.length) {
+    return (
+      <p className="muted">
+        No YouTube results found.{' '}
+        <a href={searchUrl} target="_blank" rel="noreferrer">Open the YouTube search</a>
+      </p>
+    )
+  }
+  return (
+    <div className="yt-playlist">
+      {selected && (
+        <iframe
+          className="yt-frame"
+          src={`https://www.youtube-nocookie.com/embed/${selected}?rel=0`}
+          title={`${queryBase} — YouTube player`}
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+          allowFullScreen
+        />
+      )}
+      <ol className="yt-list">
+        {videos.map((v, i) => (
+          <li key={v.id}>
+            <button
+              className={v.id === selected ? 'yt-item active' : 'yt-item'}
+              onClick={() => setSelected(v.id)}
+            >
+              <img src={v.thumbnail} alt="" loading="lazy" />
+              <span className="yt-meta">
+                <strong>{i + 1}. {v.title}</strong>
+                <span className="yt-channel">{v.channel}</span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </div>
+  )
+}
+
 function PlayAlong({ song }: { song: Song }) {
   const chords = chordSequence(song.body || '')
   const bpm = song.bpm && song.bpm > 0 ? song.bpm : 120
   const [playing, setPlaying] = useState(false)
   const [index, setIndex] = useState(0)
+  const [volume, setVolume] = useState(0.8)
+  const indexRef = useRef(0)
+  const volumeRef = useRef(0.8)
   const timerRef = useRef<number | null>(null)
   const audioCtxRef = useRef<AudioContext | null>(null)
-  const ytId = song.youtubeId
   const intervalMs = (60000 / bpm) * 2 // two beats per chord
+
+  useEffect(() => {
+    volumeRef.current = volume
+  }, [volume])
 
   useEffect(() => {
     return () => {
@@ -1268,30 +1389,37 @@ function PlayAlong({ song }: { song: Song }) {
     }
   }, [])
 
+  function playStep(ctx: AudioContext, chord: string) {
+    const now = ctx.currentTime
+    const level = volumeRef.current
+    // The click marks the beat, the strum tells you which chord it is.
+    strumChord(ctx, chord, now, level * 0.9)
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.frequency.value = 1200
+    gain.gain.setValueAtTime(0.25 * level, now)
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04)
+    osc.connect(gain).connect(ctx.destination)
+    osc.start(now)
+    osc.stop(now + 0.05)
+  }
+
   function start() {
     setPlaying(true)
+    indexRef.current = 0
     setIndex(0)
     if (timerRef.current) window.clearInterval(timerRef.current)
-    // simple click track
     try {
       const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
+      void ctx.resume()
       audioCtxRef.current = ctx
+      if (chords[0]) playStep(ctx, chords[0])
     } catch {}
     timerRef.current = window.setInterval(() => {
-      setIndex((i) => (chords.length ? (i + 1) % chords.length : 0))
-      // click
+      indexRef.current = chords.length ? (indexRef.current + 1) % chords.length : 0
+      setIndex(indexRef.current)
       const ctx = audioCtxRef.current
-      if (ctx) {
-        const now = ctx.currentTime
-        const osc = ctx.createOscillator()
-        const gain = ctx.createGain()
-        osc.frequency.value = 880
-        gain.gain.setValueAtTime(0.15, now)
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05)
-        osc.connect(gain).connect(ctx.destination)
-        osc.start(now)
-        osc.stop(now + 0.06)
-      }
+      if (ctx && chords[indexRef.current]) playStep(ctx, chords[indexRef.current])
     }, intervalMs)
   }
   function stop() {
@@ -1303,19 +1431,29 @@ function PlayAlong({ song }: { song: Song }) {
   if (chords.length === 0) {
     return (
       <div className="player">
-        {ytId && <iframe width="100%" height="200" src={`https://www.youtube.com/embed/${ytId}`} title="Play-along" allow="autoplay; encrypted-media" />}
         {song.audioUrl && <audio src={song.audioUrl} controls />}
-        {!ytId && !song.audioUrl && <p className="muted">No audio source and no chords to sync.</p>}
+        {!song.audioUrl && <p className="muted">No audio source and no chords to sync.</p>}
       </div>
     )
   }
 
   return (
     <div className="player">
-      {ytId && <iframe width="100%" height="200" src={`https://www.youtube.com/embed/${ytId}`} title="Play-along" allow="autoplay; encrypted-media" />}
       {song.audioUrl && <audio src={song.audioUrl} controls />}
       <div className="playalong-controls">
         <button onClick={playing ? stop : start}>{playing ? 'Stop' : 'Play chord timeline'}</button>
+        <label className="volume-control">
+          Volume
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={volume}
+            onChange={(e) => setVolume(Number(e.target.value))}
+            aria-label="Play-along volume"
+          />
+        </label>
         <span className="muted">BPM {bpm} · {chords.length} chords</span>
       </div>
       <div className="playalong-current">

@@ -248,6 +248,53 @@ export function createApp(
     }
   })
 
+  // YouTube playlist lookup: the original recording plus covers by other players.
+  // The public search page is scraped (no API key), and only the fields needed to
+  // build an in-app playlist are returned.
+  app.get('/api/youtube', async (c) => {
+    const q = (c.req.query('q') || '').trim()
+    if (!q) return c.json({ videos: [] })
+    try {
+      const res = await fetch(
+        `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`,
+        {
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'Accept-Language': 'en-US,en;q=0.9',
+          },
+        },
+      )
+      const html = await res.text()
+      const decode = (raw: string) => {
+        try {
+          return JSON.parse(`"${raw}"`) as string
+        } catch {
+          return raw
+        }
+      }
+      const videos: { id: string; title: string; channel: string; thumbnail: string }[] = []
+      const seen = new Set<string>()
+      const re =
+        /"videoRenderer":\{"videoId":"([A-Za-z0-9_-]{11})"[\s\S]*?"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"\}\][\s\S]*?"ownerText":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/g
+      for (const m of html.matchAll(re)) {
+        const id = m[1]
+        if (seen.has(id)) continue
+        seen.add(id)
+        videos.push({
+          id,
+          title: decode(m[2]),
+          channel: decode(m[3]),
+          thumbnail: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`,
+        })
+        if (videos.length >= 8) break
+      }
+      return c.json({ videos })
+    } catch (e) {
+      return c.json({ videos: [], error: String(e) })
+    }
+  })
+
   // Lyrics lookup: public proxy so a song can pair its chords with the words.
   // lyrics.ovh is free and needs no key; when only a title is known its suggest
   // endpoint supplies the artist.
