@@ -158,7 +158,17 @@ export async function recordLive(
 // Master chain shared by every sound the app makes: volume slider -> soft clip ->
 // full-band analyser -> speakers, with a band-limited analyser tapped off the same
 // point. The band branch is muted so it measures without doubling the audio.
+type MasterChain = { bus: GainNode; out: GainNode }
+const masterChains = new WeakMap<BaseAudioContext, MasterChain>()
+
 export function createMasterChain(ctx: BaseAudioContext, volume: number): GainNode {
+  // One chain per context: every strum and chord shares the same soft clip and output,
+  // so overlapping tails cannot sum past full scale at the destination.
+  const existing = masterChains.get(ctx)
+  if (existing) {
+    existing.bus.gain.setValueAtTime(Math.max(0, volume), ctx.currentTime)
+    return existing.bus
+  }
   const bus = ctx.createGain()
   bus.gain.value = Math.max(0, volume)
   const shaper = ctx.createWaveShaper()
@@ -191,6 +201,7 @@ export function createMasterChain(ctx: BaseAudioContext, volume: number): GainNo
   band.connect(muted)
   muted.connect(ctx.destination)
 
+  masterChains.set(ctx, { bus, out })
   liveFull = full
   liveBand = band
   liveFullData = new Float32Array(full.fftSize)
