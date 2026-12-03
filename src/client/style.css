@@ -133,6 +133,9 @@ button.active { background: #4a7a5a; }
 .modal .lyric-text { max-height: 220px; margin-top: 4px; }
 .volume-control { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #8a9a7a; }
 .volume-control input { width: 110px; padding: 0; }
+.install-button { background: #d4a574; color: #101410; font-weight: 600; }
+.toggle-control { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #8a9a7a; }
+.toggle-control input { width: 16px; height: 16px; padding: 0; accent-color: #d4a574; }
 .yt-playlist { display: grid; gap: 14px; }
 .yt-frame { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 12px; background: #000; }
 .yt-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }

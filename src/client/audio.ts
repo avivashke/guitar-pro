@@ -52,11 +52,15 @@ export function scheduleStrum(
   bus: AudioNode,
   chord: string,
   when: number,
+  opts: { tail?: number; level?: number; up?: boolean } = {},
 ): void {
   const midis = chordMidiNotes(chord)
   if (!midis.length) return
-  const perNote = 1.05 / midis.length
-  midis.forEach((m, i) => {
+  const tail = opts.tail ?? NOTE_TAIL
+  const perNote = (1.05 / midis.length) * (opts.level ?? 1)
+  // An up-strum sweeps the strings the other way, which is how it sounds.
+  const ordered = opts.up ? [...midis].reverse() : midis
+  ordered.forEach((m, i) => {
     const freq = 440 * Math.pow(2, (m - 69) / 12)
     const start = when + i * 0.014
     // Main saw, a detuned partner for thickness, and an octave for presence.
@@ -80,13 +84,37 @@ export function scheduleStrum(
       gain.gain.setValueAtTime(0.0001, start)
       gain.gain.exponentialRampToValueAtTime(peak, start + 0.012)
       // Hold most of the attack level, then ring out instead of clicking shut.
-      gain.gain.exponentialRampToValueAtTime(peak * 0.72, start + 1.0)
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + NOTE_TAIL)
+      gain.gain.exponentialRampToValueAtTime(peak * 0.72, start + Math.min(1.0, tail * 0.35))
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + tail)
       osc.connect(gain).connect(filter)
       osc.start(start)
-      osc.stop(start + NOTE_TAIL + 0.05)
+      osc.stop(start + tail + 0.05)
     })
   })
+}
+
+// A soft bass note under each chord, so the accompaniment has a bottom end instead
+// of only mid-range strums.
+export function scheduleBass(
+  ctx: BaseAudioContext,
+  bus: AudioNode,
+  chord: string,
+  when: number,
+  level = 0.5,
+): void {
+  const midis = chordMidiNotes(chord)
+  if (!midis.length) return
+  const freq = 440 * Math.pow(2, (midis[0] - 12 - 69) / 12)
+  const osc = ctx.createOscillator()
+  const gain = ctx.createGain()
+  osc.type = 'triangle'
+  osc.frequency.value = freq
+  gain.gain.setValueAtTime(0.0001, when)
+  gain.gain.exponentialRampToValueAtTime(level, when + 0.02)
+  gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.9)
+  osc.connect(gain).connect(bus)
+  osc.start(when)
+  osc.stop(when + 0.95)
 }
 
 // The metronome keeps a low knock plus its bright tick, so it carries body in the

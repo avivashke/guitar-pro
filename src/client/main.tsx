@@ -16,10 +16,13 @@ import {
 } from './chords'
 import type { Song, Session } from '../shared/types'
 import {
+  createMasterChain,
   playChord,
-  playChordWithClick,
   playMetronomeTick,
   renderLevels,
+  scheduleBass,
+  scheduleClick,
+  scheduleStrum,
 } from './audio'
 import { JAZZ_SONGS, JAZZ_CATEGORIES, type JazzCategory } from './jazz'
 import {
@@ -456,6 +459,9 @@ function App() {
   const [metronomeBpm, setMetronomeBpm] = useState(120)
   const [metronomeOn, setMetronomeOn] = useState(false)
   const metroRef = useRef<number | null>(null)
+  const [installPrompt, setInstallPrompt] = useState<
+    (Event & { prompt: () => Promise<void> }) | null
+  >(null)
   const [tunerNote, setTunerNote] = useState('')
   const [tunerCents, setTunerCents] = useState(0)
   const tunerRef = useRef<any>(null)
@@ -762,6 +768,22 @@ function App() {
     }
   }
 
+  // The browser asks whether the app may be installed; keep the event so the
+  // header can offer an Install button at the right moment.
+  useEffect(() => {
+    const onPrompt = (event: Event) => {
+      event.preventDefault()
+      setInstallPrompt(event as Event & { prompt: () => Promise<void> })
+    }
+    const onInstalled = () => setInstallPrompt(null)
+    window.addEventListener('beforeinstallprompt', onPrompt)
+    window.addEventListener('appinstalled', onInstalled)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onPrompt)
+      window.removeEventListener('appinstalled', onInstalled)
+    }
+  }, [])
+
   // Metronome
   useEffect(() => {
     if (!metronomeOn) {
@@ -844,6 +866,17 @@ function App() {
             <button key={v} className={view === v ? 'active' : 'quiet'} onClick={() => setView(v)}>{v}</button>
           ))}
         </nav>
+        {installPrompt && (
+          <button
+            className="install-button"
+            onClick={() => {
+              void installPrompt.prompt()
+              setInstallPrompt(null)
+            }}
+          >
+            📲 Install app
+          </button>
+        )}
         <div className="account">
           {session?.mode === 'local' ? <span className="badge">Local preview</span> :
             session?.mode === 'guest' ? <span className="badge">Guest mode</span> :
@@ -1333,8 +1366,10 @@ function PlayAlong({ song }: { song: Song }) {
   const [playing, setPlaying] = useState(false)
   const [index, setIndex] = useState(0)
   const [volume, setVolume] = useState(0.9)
+  const [clickOn, setClickOn] = useState(false)
   const indexRef = useRef(0)
   const volumeRef = useRef(0.9)
+  const clickRef = useRef(false)
   const timerRef = useRef<number | null>(null)
   const audioCtxRef = useRef<AudioContext | null>(null)
   const intervalMs = (60000 / bpm) * 2 // two beats per chord
@@ -1344,6 +1379,10 @@ function PlayAlong({ song }: { song: Song }) {
   }, [volume])
 
   useEffect(() => {
+    clickRef.current = clickOn
+  }, [clickOn])
+
+  useEffect(() => {
     return () => {
       if (timerRef.current) window.clearInterval(timerRef.current)
       audioCtxRef.current?.close()
@@ -1351,9 +1390,27 @@ function PlayAlong({ song }: { song: Song }) {
   }, [])
 
   function playStep(ctx: AudioContext, chord: string) {
-    // The click marks the beat, the strum tells you which chord it is. Both go
-    // through the shared master chain, so they are as loud as the chord popup.
-    playChordWithClick(ctx, chord, ctx.currentTime, volumeRef.current)
+    const now = ctx.currentTime
+    const bus = createMasterChain(ctx, volumeRef.current)
+    const beat = intervalMs / 1000 / 4 // eighth notes across the chord's two beats
+    // A down/up strum pattern with a bass note on the first beat: the play-along
+    // plays the chord like an accompaniment, not a metronome with a moving label.
+    const pattern = [
+      { at: 0, up: false, level: 1 },
+      { at: beat, up: false, level: 0.85 },
+      { at: beat * 2, up: true, level: 0.65 },
+      { at: beat * 2.5, up: false, level: 0.8 },
+      { at: beat * 3, up: true, level: 0.75 },
+    ]
+    pattern.forEach((step) => {
+      scheduleStrum(ctx, bus, chord, now + step.at, {
+        tail: Math.min(1.2, beat * 4.5),
+        level: step.level,
+        up: step.up,
+      })
+    })
+    scheduleBass(ctx, bus, chord, now, 0.6)
+    if (clickRef.current) scheduleClick(ctx, bus, now)
   }
 
   function start() {
@@ -1406,6 +1463,14 @@ function PlayAlong({ song }: { song: Song }) {
             aria-label="Play-along volume"
           />
         </label>
+        <label className="toggle-control">
+          <input
+            type="checkbox"
+            checked={clickOn}
+            onChange={(e) => setClickOn(e.target.checked)}
+          />
+          Metronome click
+        </label>
         <span className="muted">BPM {bpm} · {chords.length} chords</span>
       </div>
       <div className="playalong-current">
@@ -1424,5 +1489,17 @@ function PlayAlong({ song }: { song: Song }) {
 // Measurement hook: renders the same graph the buttons play, offline, and returns
 // real peak/RMS numbers (used by the automated loudness check).
 ;(window as any).__gpAudioProbe = { renderLevels }
+
+// The service worker is what makes the app installable and able to open offline.
+if (
+  'serviceWorker' in navigator &&
+  (location.protocol === 'https:' || location.hostname === 'localhost')
+) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      // Installability is a bonus; the app still works without it.
+    })
+  })
+}
 
 createRoot(document.getElementById('root')!).render(<App />)
