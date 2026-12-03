@@ -112,46 +112,32 @@ export function readLiveMeter(): { peakDb: number; bandRmsDb: number } | null {
   return { peakDb: toDb(peak), bandRmsDb: toDb(rms) }
 }
 
-// Capture accumulator fed on the audio thread's schedule, so it keeps working even
-// when the browser tab is hidden and timers are throttled.
-let capture: { peak: number; bandSum: number; bandCount: number } | null = null
-
-export function startLiveCapture(): void {
-  capture = { peak: 0, bandSum: 0, bandCount: 0 }
-}
-
 // Poll the live graph while real playback runs, and report the loudest peak plus
-// the average guitar-band level across the recording.
+// the average guitar-band level across the recording. Sampling the AnalyserNode
+// sees exactly the samples the UI's own graph is producing.
 export async function recordLive(
   ms = 2600,
 ): Promise<{ maxPeakDb: number; avgBandRmsDb: number; samples: number }> {
-  startLiveCapture()
-  // Poll as well, so the recording still reports when the audio-driven callback is
-  // unavailable (some browsers only dispatch it while the tab is visible).
-  let pollPeak = 0
-  let pollSum = 0
-  let polls = 0
+  let maxPeak = 0
+  let bandSum = 0
+  let bandCount = 0
   const started = performance.now()
   while (performance.now() - started < ms) {
     const reading = readLiveMeter()
     if (reading) {
-      pollPeak = Math.max(pollPeak, Math.pow(10, reading.peakDb / 20))
+      maxPeak = Math.max(maxPeak, reading.peakDb)
       if (reading.bandRmsDb > -180) {
-        pollSum += Math.pow(10, reading.bandRmsDb / 20)
-        polls++
+        bandSum += Math.pow(10, reading.bandRmsDb / 20)
+        bandCount++
       }
     }
     await new Promise((resolve) => setTimeout(resolve, 40))
   }
-  const taken = capture
-  const bandCount = taken?.bandCount ?? 0
-  const captureAvg = bandCount && taken ? taken.bandSum / bandCount : 0
-  const captureRms = Math.sqrt(captureAvg)
-  const pollRms = polls ? pollSum / polls : 0
+  const avg = bandCount ? bandSum / bandCount : 0
   return {
-    maxPeakDb: toDb(Math.max(taken?.peak ?? 0, pollPeak)),
-    avgBandRmsDb: toDb(Math.max(captureRms, pollRms)),
-    samples: bandCount + polls,
+    maxPeakDb: maxPeak,
+    avgBandRmsDb: toDb(avg),
+    samples: bandCount,
   }
 }
 
@@ -206,34 +192,6 @@ export function createMasterChain(ctx: BaseAudioContext, volume: number): GainNo
   liveBand = band
   liveFullData = new Float32Array(full.fftSize)
   liveBandData = new Float32Array(band.fftSize)
-
-  // Real playback (not an offline render): read the analysers from an audio-driven
-  // callback so hidden-tab timer throttling cannot starve the measurement.
-  if (typeof AudioContext !== 'undefined' && ctx instanceof AudioContext) {
-    const processor = ctx.createScriptProcessor(1024, 1, 1)
-    const silent = ctx.createGain()
-    silent.gain.value = 0
-    out.connect(processor)
-    processor.connect(silent)
-    silent.connect(ctx.destination)
-    const fullBuf = liveFullData
-    const bandBuf = liveBandData
-    processor.onaudioprocess = () => {
-      if (!capture) return
-      full.getFloatTimeDomainData(fullBuf)
-      band.getFloatTimeDomainData(bandBuf)
-      let peak = 0
-      for (let i = 0; i < fullBuf.length; i++) {
-        const v = Math.abs(fullBuf[i])
-        if (v > peak) peak = v
-      }
-      if (peak > capture.peak) capture.peak = peak
-      let sum = 0
-      for (let i = 0; i < bandBuf.length; i++) sum += bandBuf[i] * bandBuf[i]
-      capture.bandSum += sum / bandBuf.length
-      capture.bandCount++
-    }
-  }
   return bus
 }
 
