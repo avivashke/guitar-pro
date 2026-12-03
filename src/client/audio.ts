@@ -1,12 +1,13 @@
 // The whole app plays through this one graph, so what is measured here is what the
-// speakers get. Laptop speakers reproduce roughly 300 Hz - 4 kHz, so loudness is
-// judged by band-limited RMS, not only by the transient peak.
+// speakers get. Strings are Karplus-Strong plucks: noise excitement through a damped
+// delay line, which is how a real string decays. A live AnalyserNode sits on the same
+// master chain so the UI's own Play button can be measured.
 import { chordNotes } from './chords'
 
 const NOTE_PCS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 
 const RENDER_SECONDS = 2.6
-const NOTE_TAIL = 3.2
+const NOTE_TAIL = 2.2
 
 export function chordMidiNotes(chord: string): number[] {
   return chordNotes(chord).map((n) => {
@@ -20,7 +21,7 @@ export function chordMidiNotes(chord: string): number[] {
 function softClipCurve() {
   const points = 2048
   const curve = new Float32Array(points)
-  const k = 1.7
+  const k = 1.5
   const norm = Math.tanh(k)
   for (let i = 0; i < points; i++) {
     const x = (i / (points - 1)) * 2 - 1
@@ -29,24 +30,161 @@ function softClipCurve() {
   return curve
 }
 
+// ---------- Karplus-Strong plucked string ----------
+const pluckCache = new Map<string, AudioBuffer>()
+
+function makePluck(
+  ctx: BaseAudioContext,
+  freq: number,
+  seconds: number,
+  damping: number,
+): AudioBuffer {
+  const rate = ctx.sampleRate
+  const length = Math.max(1, Math.ceil(rate * seconds))
+  const buffer = ctx.createBuffer(1, length, rate)
+  const data = buffer.getChannelData(0)
+  const period = Math.max(2, Math.round(rate / freq))
+  // Excitation: low-passed noise, so the pluck is bright but not a click.
+  let prev = 0
+  const brightness = 0.6
+  for (let i = 0; i < period; i++) {
+    const noise = Math.random() * 2 - 1
+    prev = prev * (1 - brightness) + noise * brightness
+    data[i] = prev
+  }
+  // Damped delay line: averaging two neighbours kills high harmonics first, which
+  // is exactly how a plucked string loses its brightness as it rings.
+  for (let i = period; i < length; i++) {
+    const a = data[i - period]
+    const b = period > 1 ? data[i - period + 1] : a
+    data[i] = ((a + b) / 2) * damping
+  }
+  let peak = 0
+  for (let i = 0; i < length; i++) {
+    const v = Math.abs(data[i])
+    if (v > peak) peak = v
+  }
+  if (peak > 0) {
+    const scale = 0.9 / peak
+    for (let i = 0; i < length; i++) data[i] *= scale
+  }
+  // Fade the very end so a stopped buffer never clicks.
+  const fade = Math.min(length, Math.floor(rate * 0.06))
+  for (let i = 0; i < fade; i++) data[length - 1 - i] *= i / fade
+  return buffer
+}
+
+function pluckBuffer(
+  ctx: BaseAudioContext,
+  freq: number,
+  seconds: number,
+  damping: number,
+): AudioBuffer {
+  const key = `${ctx.sampleRate}:${Math.round(freq * 4)}:${seconds}:${damping}`
+  const hit = pluckCache.get(key)
+  if (hit) return hit
+  const buffer = makePluck(ctx, freq, seconds, damping)
+  pluckCache.set(key, buffer)
+  return buffer
+}
+
+// ---------- Live meter ----------
+let liveFull: AnalyserNode | null = null
+let liveBand: AnalyserNode | null = null
+let liveFullData: Float32Array<ArrayBuffer> | null = null
+let liveBandData: Float32Array<ArrayBuffer> | null = null
+
+const toDb = (v: number) => 20 * Math.log10(v || 1e-9)
+
+// Read the analysers currently attached to the UI's master chain.
+export function readLiveMeter(): { peakDb: number; bandRmsDb: number } | null {
+  if (!liveFull || !liveBand || !liveFullData || !liveBandData) return null
+  liveFull.getFloatTimeDomainData(liveFullData)
+  liveBand.getFloatTimeDomainData(liveBandData)
+  let peak = 0
+  for (let i = 0; i < liveFullData.length; i++) {
+    const v = Math.abs(liveFullData[i])
+    if (v > peak) peak = v
+  }
+  let sum = 0
+  for (let i = 0; i < liveBandData.length; i++) sum += liveBandData[i] * liveBandData[i]
+  const rms = Math.sqrt(sum / liveBandData.length)
+  return { peakDb: toDb(peak), bandRmsDb: toDb(rms) }
+}
+
+// Poll the live graph while real playback runs, and report the loudest peak plus
+// the average guitar-band level across the recording.
+export async function recordLive(
+  ms = 2600,
+): Promise<{ maxPeakDb: number; avgBandRmsDb: number; samples: number }> {
+  let maxPeak = 0
+  let bandSum = 0
+  let bandCount = 0
+  const started = performance.now()
+  while (performance.now() - started < ms) {
+    const reading = readLiveMeter()
+    if (reading) {
+      maxPeak = Math.max(maxPeak, reading.peakDb)
+      if (reading.bandRmsDb > -180) {
+        bandSum += Math.pow(10, reading.bandRmsDb / 20)
+        bandCount++
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 40))
+  }
+  const avg = bandCount ? bandSum / bandCount : 0
+  return {
+    maxPeakDb: maxPeak,
+    avgBandRmsDb: toDb(avg),
+    samples: bandCount,
+  }
+}
+
 // Master chain shared by every sound the app makes: volume slider -> soft clip ->
-// destination. Levels are normalised per chord in scheduleStrum.
+// full-band analyser -> speakers, with a band-limited analyser tapped off the same
+// point. The band branch is muted so it measures without doubling the audio.
 export function createMasterChain(ctx: BaseAudioContext, volume: number): GainNode {
   const bus = ctx.createGain()
   bus.gain.value = Math.max(0, volume)
   const shaper = ctx.createWaveShaper()
   shaper.curve = softClipCurve()
   shaper.oversample = '2x'
-  // Trim the driven signal back below full scale so peaks stay around -1.5 dBFS.
   const out = ctx.createGain()
   out.gain.value = 0.84
-  bus.connect(shaper).connect(out).connect(ctx.destination)
+  bus.connect(shaper).connect(out)
+
+  const full = ctx.createAnalyser()
+  full.fftSize = 2048
+  out.connect(full)
+  full.connect(ctx.destination)
+
+  const hp = ctx.createBiquadFilter()
+  hp.type = 'highpass'
+  hp.frequency.value = 300
+  hp.Q.value = 0.707
+  const lp = ctx.createBiquadFilter()
+  lp.type = 'lowpass'
+  lp.frequency.value = 4000
+  lp.Q.value = 0.707
+  const band = ctx.createAnalyser()
+  band.fftSize = 2048
+  const muted = ctx.createGain()
+  muted.gain.value = 0
+  out.connect(hp)
+  hp.connect(lp)
+  lp.connect(band)
+  band.connect(muted)
+  muted.connect(ctx.destination)
+
+  liveFull = full
+  liveBand = band
+  liveFullData = new Float32Array(full.fftSize)
+  liveBandData = new Float32Array(band.fftSize)
   return bus
 }
 
-// A strummed chord with body: each note is a detuned saw pair plus an octave
-// layer, held for a second and then allowed to ring out. The long tail is what
-// gives the chord sustained energy on small speakers.
+// A strummed chord of plucked strings. Every string gets its own start time, a tiny
+// random detune/pause, and a natural string decay; up-strums sweep the other way.
 export function scheduleStrum(
   ctx: BaseAudioContext,
   bus: AudioNode,
@@ -57,68 +195,53 @@ export function scheduleStrum(
   const midis = chordMidiNotes(chord)
   if (!midis.length) return
   const tail = opts.tail ?? NOTE_TAIL
-  const perNote = (1.05 / midis.length) * (opts.level ?? 1)
-  // An up-strum sweeps the strings the other way, which is how it sounds.
+  const level = opts.level ?? 1
   const ordered = opts.up ? [...midis].reverse() : midis
+  const amp = (1.35 / Math.sqrt(midis.length)) * level
   ordered.forEach((m, i) => {
     const freq = 440 * Math.pow(2, (m - 69) / 12)
-    const start = when + i * 0.014
-    // Main saw, a detuned partner for thickness, and an octave for presence.
-    const layers: { ratio: number; level: number }[] = [
-      { ratio: 1, level: 1 },
-      { ratio: 1.004, level: 0.7 },
-      { ratio: 2, level: 0.5 },
-    ]
-    const filter = ctx.createBiquadFilter()
-    filter.type = 'lowpass'
-    filter.Q.value = 0.9
-    filter.frequency.setValueAtTime(4600, start)
-    filter.frequency.exponentialRampToValueAtTime(2100, start + 2.4)
-    filter.connect(bus)
-    layers.forEach((layer) => {
-      const osc = ctx.createOscillator()
-      const gain = ctx.createGain()
-      osc.type = 'sawtooth'
-      osc.frequency.value = freq * layer.ratio
-      const peak = perNote * layer.level
-      gain.gain.setValueAtTime(0.0001, start)
-      gain.gain.exponentialRampToValueAtTime(peak, start + 0.012)
-      // Hold most of the attack level, then ring out instead of clicking shut.
-      gain.gain.exponentialRampToValueAtTime(peak * 0.72, start + Math.min(1.0, tail * 0.35))
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + tail)
-      osc.connect(gain).connect(filter)
-      osc.start(start)
-      osc.stop(start + tail + 0.05)
-    })
+    const jitter = (Math.random() - 0.5) * 0.007
+    const start = when + i * (opts.up ? 0.011 : 0.013) + jitter
+    const buffer = pluckBuffer(ctx, freq, Math.min(2.4, tail + 0.4), 0.99)
+    const src = ctx.createBufferSource()
+    src.buffer = buffer
+    // Slight detune per string so repeated strums are never identical.
+    src.playbackRate.value = 1 + (Math.random() - 0.5) * 0.004
+    const gain = ctx.createGain()
+    gain.gain.setValueAtTime(0.0001, start)
+    gain.gain.exponentialRampToValueAtTime(amp, start + 0.008)
+    gain.gain.setValueAtTime(amp, start + Math.min(0.1, tail * 0.08))
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + tail)
+    src.connect(gain).connect(bus)
+    src.start(start)
+    src.stop(start + tail + 0.05)
   })
 }
 
-// A soft bass note under each chord, so the accompaniment has a bottom end instead
-// of only mid-range strums.
+// A plucked bass string under each chord, so the accompaniment has a bottom end.
 export function scheduleBass(
   ctx: BaseAudioContext,
   bus: AudioNode,
   chord: string,
   when: number,
-  level = 0.5,
+  level = 0.6,
 ): void {
   const midis = chordMidiNotes(chord)
   if (!midis.length) return
   const freq = 440 * Math.pow(2, (midis[0] - 12 - 69) / 12)
-  const osc = ctx.createOscillator()
+  const buffer = pluckBuffer(ctx, freq, 1.8, 0.995)
+  const src = ctx.createBufferSource()
+  src.buffer = buffer
   const gain = ctx.createGain()
-  osc.type = 'triangle'
-  osc.frequency.value = freq
   gain.gain.setValueAtTime(0.0001, when)
-  gain.gain.exponentialRampToValueAtTime(level, when + 0.02)
-  gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.9)
-  osc.connect(gain).connect(bus)
-  osc.start(when)
-  osc.stop(when + 0.95)
+  gain.gain.exponentialRampToValueAtTime(level, when + 0.01)
+  gain.gain.exponentialRampToValueAtTime(0.0001, when + 1.4)
+  src.connect(gain).connect(bus)
+  src.start(when)
+  src.stop(when + 1.45)
 }
 
-// The metronome keeps a low knock plus its bright tick, so it carries body in the
-// same band instead of being a single high transient.
+// The metronome keeps a low knock plus its bright tick.
 export function scheduleClick(ctx: BaseAudioContext, bus: AudioNode, when: number): void {
   const layers: { freq: number; level: number; length: number }[] = [
     { freq: 1400, level: 1.0, length: 0.14 },
@@ -206,8 +329,7 @@ function stats(data: Float32Array, from = 0, to = data.length): Stats {
     count++
   }
   const rms = count ? Math.sqrt(sum / count) : 0
-  const db = (v: number) => 20 * Math.log10(v || 1e-9)
-  return { peak, peakDb: db(peak), rms, rmsDb: db(rms) }
+  return { peak, peakDb: toDb(peak), rms, rmsDb: toDb(rms) }
 }
 
 // Render the buffer through a 300 Hz - 4 kHz band-pass so the measurement matches
@@ -238,13 +360,14 @@ export type AudioLevels = {
   bandRmsDb: number
   bandSustainRmsDb: number
   bandActiveRmsDb: number
+  decayDb: number[]
   peakOk: boolean
   loudEnough: boolean
   meetsTarget: boolean
 }
 
 // Render the same graph the buttons play, then report full-band and band-limited
-// numbers over the whole envelope, the sustained body and the attack window.
+// numbers, including a decay trace for a single strum.
 export async function renderLevels(
   kind: 'chord' | 'chord+click' | 'pattern' | 'click',
   chord = 'C',
@@ -264,6 +387,13 @@ export async function renderLevels(
   const bandAll = stats(bandData)
   const bandSustain = stats(bandData, rate * 0.4, rate * 2.2)
   const bandActive = stats(bandData, 0, rate * 0.3)
+  // Level in four short windows of a single strum: the number must fall.
+  const decayDb = [
+    [0.02, 0.07],
+    [0.12, 0.17],
+    [0.27, 0.32],
+    [0.52, 0.57],
+  ].map(([from, to]) => stats(bandData, rate * from, rate * to).rmsDb)
 
   const peakOk = full.peakDb >= -4 && full.peakDb <= 0
   const loudEnough = bandAll.rmsDb >= -13
@@ -274,6 +404,7 @@ export async function renderLevels(
     bandRmsDb: bandAll.rmsDb,
     bandSustainRmsDb: bandSustain.rmsDb,
     bandActiveRmsDb: bandActive.rmsDb,
+    decayDb,
     peakOk,
     loudEnough,
     meetsTarget: peakOk && loudEnough,
