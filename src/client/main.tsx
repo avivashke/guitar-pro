@@ -16,6 +16,12 @@ import {
 } from './chords'
 import type { Song, Session } from '../shared/types'
 import {
+  ISRAELI_CATEGORIES,
+  ISRAELI_SONGS,
+  type IsraeliCategory,
+  type IsraeliSong,
+} from './israeli'
+import {
   playChord,
   playChordPattern,
   playMetronomeTick,
@@ -491,7 +497,9 @@ function ChordSheet({ text, onChordClick }: { text: string; onChordClick: (c: st
 function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [loaded, setLoaded] = useState(false)
-  const [view, setView] = useState<'home' | 'song' | 'upload' | 'library' | 'tools' | 'chords' | 'jazz'>('home')
+  const [view, setView] = useState<
+    'home' | 'song' | 'upload' | 'library' | 'tools' | 'chords' | 'jazz' | 'israeli'
+  >('home')
   const [songs, setSongs] = useState<Song[]>([])
   const [folders, setFolders] = useState<{ id: string; name: string; parentId?: string }[]>([])
   const [currentFolder, setCurrentFolder] = useState<string | null>(null)
@@ -506,6 +514,8 @@ function App() {
   const [chordModal, setChordModal] = useState<string | null>(null)
   const [jazzQuery, setJazzQuery] = useState('')
   const [jazzCategory, setJazzCategory] = useState<JazzCategory | 'all'>('all')
+  const [israeliQuery, setIsraeliQuery] = useState('')
+  const [israeliCategory, setIsraeliCategory] = useState<IsraeliCategory | 'all'>('all')
   const [transpose, setTranspose] = useState(0)
   const [capo, setCapo] = useState(0)
   const [uploadText, setUploadText] = useState('')
@@ -551,8 +561,8 @@ function App() {
 
   const enabled = Boolean(loaded && session?.user && session.database)
 
-  async function doSearch() {
-    const q = (searchInputRef.current?.value || searchQuery).trim()
+  async function doSearch(queryOverride?: string) {
+    const q = (queryOverride ?? searchInputRef.current?.value ?? searchQuery).trim()
     if (!q) return
     setSearchQuery(q)
     setSearching(true)
@@ -661,6 +671,15 @@ function App() {
     setTranspose(0)
     setCapo(0)
     setView('song')
+  }
+
+  // Israeli songbook entries carry no chart of their own: opening one runs the web
+  // search so the app shows a real chord sheet and lyrics instead of guessing.
+  function openIsraeliSong(song: IsraeliSong) {
+    const query = `${song.title} ${song.artist}`
+    setSearchQuery(query)
+    setView('home')
+    void doSearch(query)
   }
 
   // A song saved before lyrics support, or imported from a document that only
@@ -916,6 +935,13 @@ function App() {
           .toLowerCase()
           .includes(jazzFilter)),
   )
+  const israeliFilter = israeliQuery.trim().toLowerCase()
+  const israeliSongs = ISRAELI_SONGS.filter(
+    (s) =>
+      (israeliCategory === 'all' || s.category === israeliCategory) &&
+      (!israeliFilter ||
+        (s.title + ' ' + s.artist + ' ' + s.style).toLowerCase().includes(israeliFilter)),
+  )
   const displayedBody = currentSong ? (transpose !== 0 ? transposeSheet(currentSong.body, transpose) : currentSong.body) : ''
 
   return (
@@ -923,7 +949,7 @@ function App() {
       <header>
         <span className="wordmark">🎸 Guitar Pro</span>
         <nav className="nav">
-          {(['home','jazz','song','upload','library','tools','chords'] as const).map((v) => (
+          {(['home','jazz','israeli','song','upload','library','tools','chords'] as const).map((v) => (
             <button key={v} className={view === v ? 'active' : 'quiet'} onClick={() => setView(v)}>{v}</button>
           ))}
         </nav>
@@ -966,7 +992,7 @@ function App() {
           </div>
           <div className="search-bar">
             <input ref={searchInputRef} value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="e.g. Let It Be Beatles" onKeyDown={(e) => e.key === 'Enter' && doSearch()} />
-            <button onClick={doSearch} disabled={searching}>{searching ? 'Searching…' : 'Search'}</button>
+            <button onClick={() => doSearch()} disabled={searching}>{searching ? 'Searching…' : 'Search'}</button>
           </div>
           <ul className="results">
             {searchResults.map((r, i) => (
@@ -1143,15 +1169,19 @@ function App() {
           </div>
           <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
             <button className="quiet" onClick={async () => {
-              const token = prompt('Paste your OneDrive access token:')
+              const token = prompt(
+                'Paste a Microsoft Graph access token (needs Files.Read.All and Notes.Read), e.g. from graph.microsoft.com/graph-explorer:',
+              )
               if (!token) return
               try {
-                await request('/api/onedrive/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ access_token: token }) })
+                await request('/api/onedrive/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ access_token: token, scope: 'Files.Read.All Notes.Read' }) })
                 setError('')
+                setProgress('Microsoft 365 connected')
+                setTimeout(() => setProgress(''), 3000)
               } catch (e) {
                 setError(e instanceof Error ? e.message : 'Failed to store token')
               }
-            }}>🔗 Connect OneDrive</button>
+            }}>🔗 Connect Microsoft 365</button>
             <button className="quiet" onClick={async () => {
               setBusy(true)
               setError('')
@@ -1174,6 +1204,40 @@ function App() {
                 setTimeout(() => setProgress(''), 3000)
               }
             }} disabled={busy}>📥 Import from OneDrive</button>
+            <button className="quiet" onClick={async () => {
+              setBusy(true)
+              setError('')
+              setProgress('Reading OneNote pages…')
+              try {
+                const r = await request<{
+                  ok: boolean
+                  imported?: number
+                  importedTitles?: string[]
+                  skipped?: string[]
+                  errors?: string[]
+                  totalPages?: number
+                }>('/api/onenote/import', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ folderId: currentFolder, maxPages: 100 }),
+                })
+                if (r.ok) {
+                  setProgress(`Imported ${r.imported || 0} of ${r.totalPages || 0} OneNote pages`)
+                  const result = await request<{ songs: Song[] }>('/api/songs')
+                  setSongs(result.songs)
+                  if (r.errors && r.errors.length > 0) {
+                    setError(`OneNote import notes: ${r.errors.slice(0, 3).join('; ')}`)
+                  } else if ((r.imported || 0) === 0 && r.skipped && r.skipped.length > 0) {
+                    setError('OneNote pages were found, but none looked like a chord sheet. Add chords or lyrics to the page and import again.')
+                  }
+                }
+              } catch (e) {
+                setError(e instanceof Error ? e.message : 'OneNote import failed')
+              } finally {
+                setBusy(false)
+                setTimeout(() => setProgress(''), 4000)
+              }
+            }} disabled={busy}>📓 Import from OneNote</button>
             <button className="quiet" onClick={async () => {
               const name = prompt('Folder name:')
               if (!name) return
@@ -1299,6 +1363,51 @@ function App() {
                   <span className="jazz-meta">
                     {s.key} · {s.style} · {s.form} · {s.bpm} BPM
                   </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {view === 'israeli' && (
+        <div className="view">
+          <div className="intro">
+            <span className="eyebrow">Israeli songbook</span>
+            <h1>Israeli classics</h1>
+            <p>
+              {ISRAELI_SONGS.length} songs by מתי כספי, יהודית רביץ and Israeli jazz
+              standards. Pick a song and the app searches the web for its real chord sheet
+              and lyrics — no unverified changes or in-copyright lyrics are shipped.
+            </p>
+          </div>
+          <div className="search-bar">
+            <input
+              value={israeliQuery}
+              onChange={(e) => setIsraeliQuery(e.target.value)}
+              placeholder="Filter by title, artist or style"
+            />
+          </div>
+          <div className="jazz-filters">
+            {ISRAELI_CATEGORIES.map((cat) => (
+              <button
+                key={cat.id}
+                className={israeliCategory === cat.id ? 'active' : 'quiet'}
+                onClick={() => setIsraeliCategory(cat.id)}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
+          {israeliSongs.length === 0 ? (
+            <p className="empty">No song matches that filter.</p>
+          ) : (
+            <div className="jazz-grid">
+              {israeliSongs.map((s) => (
+                <button key={s.slug} className="jazz-card" onClick={() => openIsraeliSong(s)}>
+                  <strong>{s.title}</strong>
+                  <span className="muted">{s.artist}</span>
+                  <span className="jazz-meta">{s.style} · search chords &amp; lyrics →</span>
                 </button>
               ))}
             </div>

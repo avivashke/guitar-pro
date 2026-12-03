@@ -5,6 +5,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { getCookie, setCookie } from 'hono/cookie'
 import { appOrigin, currentUser, isLocalPreview, type Env } from './auth'
 import { ensureSchema, mapSong, type SongRow } from './db'
+import { cleanOneNoteTitle, looksLikeSongPage, oneNoteHtmlToText } from '../shared/onenote'
 
 type AppContext = {
   Bindings: Env
@@ -328,6 +329,22 @@ export function createApp(
   })
 
   // Auth for folder routes is handled in each handler
+
+  app.use('/api/onenote/*', async (c, next) => {
+    const user = await identify(c)
+    if (!user) return c.json({ error: 'Sign in required.' }, 401)
+    if (!['GET', 'HEAD'].includes(c.req.method)) {
+      const origin = appOrigin(c.req.raw, c.env)
+      if (!isSameOriginRequest(c.req.raw, origin))
+        return c.json({ error: 'Cross-origin request refused.' }, 403)
+    }
+    if (!c.env.DB)
+      return c.json({ error: 'This app is still being set up.' }, 503)
+    await ensureSchema(c.env.DB)
+    c.set('user', user)
+    c.set('db', c.env.DB)
+    await next()
+  })
 
   app.use('/api/onedrive/*', async (c, next) => {
     const user = await identify(c)
@@ -956,6 +973,158 @@ export function createApp(
       })
     } catch (e) {
       return c.json({ error: `OneDrive import failed: ${String(e)}` }, 500)
+    }
+  })
+
+  // OneNote import: reads the signed-in user's notebooks through Microsoft Graph and
+  // turns each page into a song. A page is the natural unit because people keep one
+  // song per page; pages without lyrics or chords are skipped and reported, never
+  // saved as empty songs.
+  app.post('/api/onenote/import', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
+    if (!body || typeof body !== 'object' || Array.isArray(body))
+      return c.json({ error: 'Invalid body.' }, 400)
+    const folderId = typeof body.folderId === 'string' && body.folderId ? body.folderId : null
+    if (folderId) {
+      const folder = await c
+        .get('db')
+        .prepare('SELECT id FROM folders WHERE id = ? AND owner_sub = ?')
+        .bind(folderId, c.get('user').sub)
+        .first()
+      if (!folder) return c.json({ error: 'Folder not found or access denied.' }, 403)
+    }
+
+    const tokenRow = await c
+      .get('db')
+      .prepare('SELECT * FROM onedrive_tokens WHERE owner_sub = ?')
+      .bind(c.get('user').sub)
+      .first<{ access_token: string; expires_at: number }>()
+    if (!tokenRow)
+      return c.json(
+        { error: 'Microsoft 365 is not connected. Paste a Graph token with Notes.Read first.' },
+        400,
+      )
+    if (Date.now() > tokenRow.expires_at)
+      return c.json({ error: 'Microsoft token expired. Connect again.' }, 400)
+
+    const accessToken = tokenRow.access_token
+    const maxPages = Math.min(Math.max(Number(body.maxPages) || 100, 1), 150)
+    const started = Date.now()
+    const importedTitles: string[] = []
+    const skipped: string[] = []
+    const errors: string[] = []
+    let seenPages = 0
+
+    type GraphPage = {
+      id: string
+      title?: string
+      contentUrl?: string
+      parentNotebook?: { displayName?: string }
+      parentSection?: { displayName?: string }
+    }
+
+    try {
+      let listUrl: string | undefined =
+        `https://graph.microsoft.com/v1.0/me/onenote/pages?$top=100&$select=id,title,contentUrl&$expand=parentNotebook,parentSection`
+      const pages: GraphPage[] = []
+      while (listUrl && pages.length < maxPages) {
+        const listRes = await fetch(listUrl, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        })
+        if (!listRes.ok) {
+          const detail = (await listRes.text()).slice(0, 300)
+          return c.json(
+            {
+              error:
+                listRes.status === 401 || listRes.status === 403
+                  ? 'This token cannot read OneNote. Reconnect with the Notes.Read scope.'
+                  : `OneNote API error: ${listRes.status}`,
+              detail,
+            },
+            listRes.status === 401 || listRes.status === 403 ? 403 : 500,
+          )
+        }
+        const data = (await listRes.json()) as {
+          value?: GraphPage[]
+          '@odata.nextLink'?: string
+        }
+        pages.push(...(data.value || []))
+        listUrl = data['@odata.nextLink']
+      }
+
+      for (const page of pages.slice(0, maxPages)) {
+        seenPages++
+        const rawTitle = page.title || 'OneNote page'
+        const title = cleanOneNoteTitle(rawTitle)
+        try {
+          const contentUrl = page.contentUrl ||
+            `https://graph.microsoft.com/v1.0/me/onenote/pages/${page.id}/content`
+          const contentRes = await fetch(contentUrl, {
+            headers: { Authorization: `Bearer ${accessToken}`, Accept: 'text/html' },
+          })
+          if (!contentRes.ok) {
+            errors.push(`${title}: page download failed (${contentRes.status})`)
+            continue
+          }
+          const text = oneNoteHtmlToText(await contentRes.text()).slice(0, 200000)
+          if (!looksLikeSongPage(text)) {
+            skipped.push(title)
+            continue
+          }
+          const sourceUrl = `onenote://${page.id}`
+          const existing = await c
+            .get('db')
+            .prepare('SELECT id FROM songs WHERE owner_sub = ? AND source_url = ?')
+            .bind(c.get('user').sub, sourceUrl)
+            .first()
+          if (existing) {
+            skipped.push(`${title} (already imported)`)
+            continue
+          }
+          const now = Date.now()
+          await c
+            .get('db')
+            .prepare(
+              `INSERT INTO songs (id, owner_sub, title, artist, key, capo, bpm, time_signature, body, lyrics, source, source_url, audio_url, youtube_id, folder_id, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            )
+            .bind(
+              crypto.randomUUID(),
+              c.get('user').sub,
+              title,
+              page.parentNotebook?.displayName || null,
+              null,
+              null,
+              null,
+              null,
+              text,
+              null,
+              'onenote',
+              sourceUrl,
+              null,
+              null,
+              folderId,
+              now,
+              now,
+            )
+            .run()
+          importedTitles.push(title)
+        } catch (pageError) {
+          errors.push(`${title}: ${String(pageError)}`)
+        }
+      }
+
+      return c.json({
+        ok: true,
+        imported: importedTitles.length,
+        importedTitles,
+        skipped: skipped.length ? skipped : undefined,
+        errors: errors.length ? errors : undefined,
+        totalPages: seenPages,
+        elapsedMs: Date.now() - started,
+      })
+    } catch (e) {
+      return c.json({ error: `OneNote import failed: ${String(e)}` }, 500)
     }
   })
 
