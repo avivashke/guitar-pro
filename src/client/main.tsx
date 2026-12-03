@@ -15,6 +15,12 @@ import {
   noteAtString, noteIndex, chordToneLabels, ChordVoicing,
 } from './chords'
 import type { Song, Session } from '../shared/types'
+import {
+  playChord,
+  playChordWithClick,
+  playMetronomeTick,
+  renderLevels,
+} from './audio'
 import { JAZZ_SONGS, JAZZ_CATEGORIES, type JazzCategory } from './jazz'
 import {
   normalizeChordSheet,
@@ -236,53 +242,6 @@ function ChordDiagram({ voicing, name }: { voicing: ChordVoicing; name: string }
   )
 }
 
-// ---------- Audio ----------
-const NOTE_PCS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
-
-function chordMidiNotes(chord: string): number[] {
-  return chordNotes(chord).map((n) => {
-    const pc = NOTE_PCS.indexOf(n)
-    return 60 + ((pc - 0 + 12) % 12)
-  })
-}
-
-// A warm strummed-chord synth: sawtooth through a closing low-pass filter, which is
-// much louder and fuller than the old beeps on laptop speakers. A compressor keeps
-// the stacked notes from clipping.
-function strumChord(
-  ctx: AudioContext,
-  chord: string,
-  when = ctx.currentTime,
-  volume = 0.5,
-) {
-  const midis = chordMidiNotes(chord)
-  if (!midis.length) return
-  const master = ctx.createGain()
-  master.gain.value = volume
-  const comp = ctx.createDynamicsCompressor()
-  comp.threshold.value = -18
-  comp.ratio.value = 6
-  master.connect(comp).connect(ctx.destination)
-  midis.forEach((m, i) => {
-    const freq = 440 * Math.pow(2, (m - 69) / 12)
-    const start = when + i * 0.018
-    const osc = ctx.createOscillator()
-    const filter = ctx.createBiquadFilter()
-    const gain = ctx.createGain()
-    osc.type = 'sawtooth'
-    osc.frequency.value = freq
-    filter.type = 'lowpass'
-    filter.frequency.setValueAtTime(2800, start)
-    filter.frequency.exponentialRampToValueAtTime(700, start + 0.9)
-    gain.gain.setValueAtTime(0.0001, start)
-    gain.gain.exponentialRampToValueAtTime(0.4, start + 0.012)
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + 2.2)
-    osc.connect(filter).connect(gain).connect(master)
-    osc.start(start)
-    osc.stop(start + 2.3)
-  })
-}
-
 // ---------- Chord modal ----------
 interface LyricModalProps {
   chord: string
@@ -299,11 +258,11 @@ function ChordModal({ chord, onClose, lyrics }: LyricModalProps) {
   const theory = chordTheory(chord)
   const [showTheory, setShowTheory] = useState(false)
 
-  function playChord() {
+  function playChordSound() {
     try {
       const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
       void ctx.resume()
-      strumChord(ctx, chord, ctx.currentTime, 0.9)
+      playChord(ctx, chord, ctx.currentTime, 0.9)
       window.setTimeout(() => void ctx.close(), 3000)
     } catch {}
   }
@@ -325,7 +284,7 @@ function ChordModal({ chord, onClose, lyrics }: LyricModalProps) {
                 <button className="quiet" disabled={voicingIdx >= voicings.length - 1} onClick={() => setVoicingIdx((i) => Math.min(voicings.length - 1, i + 1))}>▶</button>
               </div>
               <div className="fret-label">base fret: {v.baseFret}</div>
-              <button onClick={playChord}>🔊 Play</button>
+              <button onClick={playChordSound}>🔊 Play</button>
             </div>
             <div>
               <p><strong>Notes:</strong> {notes.join(' – ')}</p>
@@ -814,15 +773,7 @@ function App() {
     try { audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)() } catch {}
     function tick() {
       if (!audioCtx) return
-      const now = audioCtx.currentTime
-      const osc = audioCtx.createOscillator()
-      const gain = audioCtx.createGain()
-      osc.frequency.value = 1000
-      gain.gain.setValueAtTime(0.3, now)
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05)
-      osc.connect(gain).connect(audioCtx.destination)
-      osc.start(now)
-      osc.stop(now + 0.06)
+      playMetronomeTick(audioCtx, 0.9)
     }
     tick()
     metroRef.current = window.setInterval(tick, interval)
@@ -1400,18 +1351,9 @@ function PlayAlong({ song }: { song: Song }) {
   }, [])
 
   function playStep(ctx: AudioContext, chord: string) {
-    const now = ctx.currentTime
-    const level = volumeRef.current
-    // The click marks the beat, the strum tells you which chord it is.
-    strumChord(ctx, chord, now, level * 0.9)
-    const osc = ctx.createOscillator()
-    const gain = ctx.createGain()
-    osc.frequency.value = 1200
-    gain.gain.setValueAtTime(0.25 * level, now)
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04)
-    osc.connect(gain).connect(ctx.destination)
-    osc.start(now)
-    osc.stop(now + 0.05)
+    // The click marks the beat, the strum tells you which chord it is. Both go
+    // through the shared master chain, so they are as loud as the chord popup.
+    playChordWithClick(ctx, chord, ctx.currentTime, volumeRef.current)
   }
 
   function start() {
@@ -1478,5 +1420,9 @@ function PlayAlong({ song }: { song: Song }) {
     </div>
   )
 }
+
+// Measurement hook: renders the same graph the buttons play, offline, and returns
+// real peak/RMS numbers (used by the automated loudness check).
+;(window as any).__gpAudioProbe = { renderLevels }
 
 createRoot(document.getElementById('root')!).render(<App />)
