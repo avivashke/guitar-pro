@@ -15,6 +15,7 @@ import {
   noteAtString, noteIndex, chordToneLabels, ChordVoicing,
 } from './chords'
 import type { Song, Session } from '../shared/types'
+import { detectPitch, noteForFrequency } from '../shared/pitch'
 import {
   ISRAELI_CATEGORIES,
   ISRAELI_SONGS,
@@ -1481,8 +1482,6 @@ function YouTubePlaylist({ song }: { song: Song }) {
 // Chromatic tuner. Autocorrelation on the microphone signal, gated by level so
 // silence shows nothing instead of a random note. The stream and audio context are
 // released on stop and on unmount, so the mic light goes out.
-const TUNER_NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
-
 function Tuner() {
   const [listening, setListening] = useState(false)
   const [note, setNote] = useState('')
@@ -1516,15 +1515,14 @@ function Tuner() {
       const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
       await ctx.resume()
       const analyser = ctx.createAnalyser()
-      analyser.fftSize = 2048
+      // 4096 samples (~85 ms) give the low E enough cycles to be accurate.
+      analyser.fftSize = 4096
       ctx.createMediaStreamSource(stream).connect(analyser)
       streamRef.current = stream
       ctxRef.current = ctx
       setListening(true)
 
       const buf = new Float32Array(analyser.fftSize)
-      const minLag = Math.max(2, Math.floor(ctx.sampleRate / 1200))
-      const maxLag = Math.floor(ctx.sampleRate / 60)
       let frame = 0
 
       const detect = () => {
@@ -1532,62 +1530,20 @@ function Tuner() {
         // ~8 analyses a second is plenty and keeps the main thread responsive.
         if (document.hidden || frame++ % 8 !== 0) return
         analyser.getFloatTimeDomainData(buf)
-        let energy = 0
-        for (let i = 0; i < buf.length; i++) energy += buf[i] * buf[i]
-        const rms = Math.sqrt(energy / buf.length)
-        setSeconds(rms)
-        if (rms < 0.008) {
+        const reading = detectPitch(buf, ctx.sampleRate)
+        setSeconds(reading?.rms ?? 0)
+        if (!reading) {
           setNote('')
           setCents(0)
           return
         }
-        // Coarse pass over every 4th lag, then a fine pass around the winner: the
-        // full correlation would cost millions of multiply-adds per frame.
-        const corr = new Float32Array(maxLag + 2)
-        let best = 0
-        let bestLag = minLag
-        for (let lag = minLag; lag <= maxLag; lag += 4) {
-          let sum = 0
-          for (let i = 0; i < buf.length - lag; i += 2) sum += buf[i] * buf[i + lag]
-          corr[lag] = sum / (buf.length - lag)
-          if (corr[lag] > best) {
-            best = corr[lag]
-            bestLag = lag
-          }
-        }
-        if (best <= 0.0005) {
-          setNote('')
-          setCents(0)
-          return
-        }
-        const from = Math.max(minLag, bestLag - 4)
-        const to = Math.min(maxLag, bestLag + 4)
-        for (let lag = from; lag <= to; lag++) {
-          let sum = 0
-          for (let i = 0; i < buf.length - lag; i += 2) sum += buf[i] * buf[i + lag]
-          corr[lag] = sum / (buf.length - lag)
-          if (corr[lag] > best) {
-            best = corr[lag]
-            bestLag = lag
-          }
-        }
-        // The earliest strong peak is the fundamental; later ones are octaves.
-        let lag = bestLag
-        for (let candidate = minLag; candidate < bestLag; candidate += 4) {
-          if (corr[candidate] >= best * 0.88) {
-            lag = candidate
-            break
-          }
-        }
-        const freq = ctx.sampleRate / lag
         smoothedRef.current = smoothedRef.current
-          ? smoothedRef.current * 0.75 + freq * 0.25
-          : freq
-        const midi = 12 * Math.log2(smoothedRef.current / 440) + 69
-        const rounded = Math.round(midi)
-        setNote(TUNER_NOTES[((rounded % 12) + 12) % 12])
-        setOctave(Math.floor(rounded / 12) - 1)
-        setCents(Math.round((midi - rounded) * 100))
+          ? smoothedRef.current * 0.75 + reading.freq * 0.25
+          : reading.freq
+        const tuned = noteForFrequency(smoothedRef.current)
+        setNote(tuned.note)
+        setOctave(tuned.octave)
+        setCents(tuned.cents)
       }
       detect()
     } catch {
