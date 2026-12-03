@@ -509,6 +509,7 @@ function App() {
   const [searchResults, setSearchResults] = useState<{ title: string; url: string; snippet: string }[]>([])
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState('')
+  const [practiceBpm, setPracticeBpm] = useState(120)
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState('')
   const [chordModal, setChordModal] = useState<string | null>(null)
@@ -527,15 +528,11 @@ function App() {
   const [playerPlaying, setPlayerPlaying] = useState(false)
   const [playerTime, setPlayerTime] = useState(0)
   const playerRef = useRef<HTMLAudioElement | null>(null)
-  const [metronomeBpm, setMetronomeBpm] = useState(120)
-  const [metronomeOn, setMetronomeOn] = useState(false)
-  const metroRef = useRef<number | null>(null)
+
   const [installPrompt, setInstallPrompt] = useState<
     (Event & { prompt: () => Promise<void> }) | null
   >(null)
-  const [tunerNote, setTunerNote] = useState('')
-  const [tunerCents, setTunerCents] = useState(0)
-  const tunerRef = useRef<any>(null)
+
 
   useEffect(() => {
     let live = true
@@ -864,66 +861,6 @@ function App() {
     }
   }, [])
 
-  // Metronome
-  useEffect(() => {
-    if (!metronomeOn) {
-      if (metroRef.current) { clearInterval(metroRef.current); metroRef.current = null }
-      return
-    }
-    const interval = 60000 / metronomeBpm
-    let audioCtx: AudioContext | null = null
-    try { audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)() } catch {}
-    function tick() {
-      if (!audioCtx) return
-      playMetronomeTick(audioCtx, 0.9)
-    }
-    tick()
-    metroRef.current = window.setInterval(tick, interval)
-    return () => { if (metroRef.current) clearInterval(metroRef.current); metroRef.current = null; audioCtx?.close() }
-  }, [metronomeOn, metronomeBpm])
-
-  // Tuner
-  async function startTuner() {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
-      const analyser = ctx.createAnalyser()
-      analyser.fftSize = 4096
-      const src = ctx.createMediaStreamSource(stream)
-      src.connect(analyser)
-      const buf = new Float32Array(analyser.fftSize)
-      function detect() {
-        analyser.getFloatTimeDomainData(buf)
-        // autocorrelation
-        let bestOffset = -1, bestCorr = 0
-        const minFreq = 60, maxFreq = 1200
-        const minPeriod = Math.floor(ctx.sampleRate / maxFreq)
-        const maxPeriod = Math.floor(ctx.sampleRate / minFreq)
-        for (let off = minPeriod; off <= maxPeriod; off++) {
-          let corr = 0
-          for (let i = 0; i < buf.length - off; i++) corr += buf[i] * buf[i + off]
-          if (corr > bestCorr) { bestCorr = corr; bestOffset = off }
-        }
-        if (bestOffset > 0 && bestCorr > 0.01) {
-          const freq = ctx.sampleRate / bestOffset
-          const noteNum = 12 * Math.log2(freq / 440) + 69
-          const noteIdx = Math.round(noteNum) % 12
-          const cents = Math.round((noteNum - Math.round(noteNum)) * 100)
-          const names = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B']
-          setTunerNote(names[noteIdx])
-          setTunerCents(cents)
-        }
-        tunerRef.current = requestAnimationFrame(detect)
-      }
-      detect()
-    } catch (e) {
-      setError('Microphone access denied or unavailable.')
-    }
-  }
-  function stopTuner() {
-    if (tunerRef.current) cancelAnimationFrame(tunerRef.current)
-    tunerRef.current = null
-  }
 
   const enabled2 = enabled
   const jazzFilter = jazzQuery.trim().toLowerCase()
@@ -1033,7 +970,6 @@ function App() {
           <div className="song-meta">
             <label>Key <input value={currentSong.key || ''} onChange={(e) => setCurrentSong({ ...currentSong, key: e.target.value })} /></label>
             <label>Capo <input type="number" value={capo} onChange={(e) => setCapo(Number(e.target.value) || 0)} /></label>
-            <label>BPM <input type="number" value={currentSong.bpm || ''} onChange={(e) => setCurrentSong({ ...currentSong, bpm: Number(e.target.value) || undefined })} /></label>
             <label>Transpose <input type="number" value={transpose} onChange={(e) => setTranspose(Number(e.target.value) || 0)} /></label>
           </div>
           <ChordSheet text={displayedBody} onChordClick={setChordModal} />
@@ -1064,6 +1000,17 @@ function App() {
               <p className="muted">No lyrics attached yet — use the button to look them up.</p>
             )}
           </section>
+          <div className="player-section">
+            <h3>Metronome — this song&apos;s tempo</h3>
+            <SongMetronome
+              bpm={currentSong.bpm || 120}
+              onChange={(bpm) => setCurrentSong({ ...currentSong, bpm })}
+            />
+            <details className="tuner-details">
+              <summary>Tuner</summary>
+              <Tuner />
+            </details>
+          </div>
           <div className="player-section">
             <h3>Play-along</h3>
             <PlayAlong song={currentSong} />
@@ -1306,14 +1253,15 @@ function App() {
           <div className="tools-grid">
             <section>
               <h2>Metronome</h2>
-              <label>BPM <input type="number" value={metronomeBpm} onChange={(e) => setMetronomeBpm(Number(e.target.value) || 120)} /></label>
-              <button onClick={() => setMetronomeOn((o) => !o)}>{metronomeOn ? 'Stop' : 'Start'}</button>
+              <SongMetronome
+                bpm={practiceBpm}
+                onChange={setPracticeBpm}
+                caption="practice tempo for the tools page."
+              />
             </section>
             <section>
               <h2>Tuner</h2>
-              <p className="big-note">{tunerNote || '—'} {tunerCents !== 0 && <span>({tunerCents > 0 ? '+' : ''}{tunerCents} cents)</span>}</p>
-              <button onClick={startTuner}>Start tuner</button>
-              <button className="quiet" onClick={stopTuner}>Stop</button>
+              <Tuner />
             </section>
             <section>
               <h2>Chord of the day</h2>
@@ -1526,6 +1474,251 @@ function YouTubePlaylist({ song }: { song: Song }) {
           </li>
         ))}
       </ol>
+    </div>
+  )
+}
+
+// Chromatic tuner. Autocorrelation on the microphone signal, gated by level so
+// silence shows nothing instead of a random note. The stream and audio context are
+// released on stop and on unmount, so the mic light goes out.
+const TUNER_NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
+
+function Tuner() {
+  const [listening, setListening] = useState(false)
+  const [note, setNote] = useState('')
+  const [octave, setOctave] = useState<number | null>(null)
+  const [cents, setCents] = useState(0)
+  const [seconds, setSeconds] = useState(0)
+  const [message, setMessage] = useState('')
+  const streamRef = useRef<MediaStream | null>(null)
+  const ctxRef = useRef<AudioContext | null>(null)
+  const rafRef = useRef<number | null>(null)
+  const smoothedRef = useRef(0)
+
+  useEffect(() => () => stopTuner(), [])
+
+  function stopTuner() {
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
+    rafRef.current = null
+    streamRef.current?.getTracks().forEach((track) => track.stop())
+    streamRef.current = null
+    void ctxRef.current?.close().catch(() => {})
+    ctxRef.current = null
+    smoothedRef.current = 0
+    setListening(false)
+  }
+
+  async function startTuner() {
+    setMessage('')
+    stopTuner()
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
+      await ctx.resume()
+      const analyser = ctx.createAnalyser()
+      analyser.fftSize = 2048
+      ctx.createMediaStreamSource(stream).connect(analyser)
+      streamRef.current = stream
+      ctxRef.current = ctx
+      setListening(true)
+
+      const buf = new Float32Array(analyser.fftSize)
+      const minLag = Math.max(2, Math.floor(ctx.sampleRate / 1200))
+      const maxLag = Math.floor(ctx.sampleRate / 60)
+      let frame = 0
+
+      const detect = () => {
+        rafRef.current = requestAnimationFrame(detect)
+        // ~8 analyses a second is plenty and keeps the main thread responsive.
+        if (document.hidden || frame++ % 8 !== 0) return
+        analyser.getFloatTimeDomainData(buf)
+        let energy = 0
+        for (let i = 0; i < buf.length; i++) energy += buf[i] * buf[i]
+        const rms = Math.sqrt(energy / buf.length)
+        setSeconds(rms)
+        if (rms < 0.008) {
+          setNote('')
+          setCents(0)
+          return
+        }
+        // Coarse pass over every 4th lag, then a fine pass around the winner: the
+        // full correlation would cost millions of multiply-adds per frame.
+        const corr = new Float32Array(maxLag + 2)
+        let best = 0
+        let bestLag = minLag
+        for (let lag = minLag; lag <= maxLag; lag += 4) {
+          let sum = 0
+          for (let i = 0; i < buf.length - lag; i += 2) sum += buf[i] * buf[i + lag]
+          corr[lag] = sum / (buf.length - lag)
+          if (corr[lag] > best) {
+            best = corr[lag]
+            bestLag = lag
+          }
+        }
+        if (best <= 0.0005) {
+          setNote('')
+          setCents(0)
+          return
+        }
+        const from = Math.max(minLag, bestLag - 4)
+        const to = Math.min(maxLag, bestLag + 4)
+        for (let lag = from; lag <= to; lag++) {
+          let sum = 0
+          for (let i = 0; i < buf.length - lag; i += 2) sum += buf[i] * buf[i + lag]
+          corr[lag] = sum / (buf.length - lag)
+          if (corr[lag] > best) {
+            best = corr[lag]
+            bestLag = lag
+          }
+        }
+        // The earliest strong peak is the fundamental; later ones are octaves.
+        let lag = bestLag
+        for (let candidate = minLag; candidate < bestLag; candidate += 4) {
+          if (corr[candidate] >= best * 0.88) {
+            lag = candidate
+            break
+          }
+        }
+        const freq = ctx.sampleRate / lag
+        smoothedRef.current = smoothedRef.current
+          ? smoothedRef.current * 0.75 + freq * 0.25
+          : freq
+        const midi = 12 * Math.log2(smoothedRef.current / 440) + 69
+        const rounded = Math.round(midi)
+        setNote(TUNER_NOTES[((rounded % 12) + 12) % 12])
+        setOctave(Math.floor(rounded / 12) - 1)
+        setCents(Math.round((midi - rounded) * 100))
+      }
+      detect()
+    } catch {
+      setMessage('Microphone access denied or unavailable.')
+      setListening(false)
+    }
+  }
+
+  const inTune = note !== '' && Math.abs(cents) <= 5
+  const needle = Math.max(-50, Math.min(50, cents))
+  return (
+    <div className="tuner">
+      {message && <p role="alert" className="error">{message}</p>}
+      <p className={inTune ? 'tuner-note in-tune' : 'tuner-note'}>
+        {note ? `${note}${octave ?? ''}` : '—'}
+      </p>
+      <div className="tuner-meter" aria-hidden="true">
+        <span className="tuner-center" />
+        {note && <span className="tuner-needle" style={{ left: `${50 + needle}%` }} />}
+      </div>
+      <p className="muted tuner-readout">
+        {!listening
+          ? 'Not listening'
+          : note
+            ? inTune
+              ? 'in tune'
+              : cents > 0
+                ? `${cents}¢ sharp`
+                : `${Math.abs(cents)}¢ flat`
+            : seconds > 0
+              ? 'too quiet — play one string at a time'
+              : 'play a string…'}
+      </p>
+      <div className="tuner-actions">
+        {listening ? (
+          <button onClick={stopTuner}>Stop tuner</button>
+        ) : (
+          <button onClick={startTuner}>Start tuner</button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// Per-song metronome: the BPM belongs to the song (it is saved with it) and the
+// play-along timeline follows the same value.
+function SongMetronome({
+  bpm,
+  onChange,
+  caption,
+}: {
+  bpm: number
+  onChange: (bpm: number) => void
+  caption?: string
+}) {
+  const tempo = Math.min(240, Math.max(30, Math.round(bpm || 120)))
+  const [running, setRunning] = useState(false)
+  const [beat, setBeat] = useState(-1)
+  const tapsRef = useRef<number[]>([])
+
+  useEffect(() => {
+    if (!running) {
+      setBeat(-1)
+      return
+    }
+    let ctx: AudioContext | null = null
+    try {
+      ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
+    } catch {
+      return
+    }
+    void ctx.resume()
+    let count = 0
+    const tick = () => {
+      setBeat(count)
+      if (ctx) playMetronomeTick(ctx, 0.9, count === 0)
+      count = (count + 1) % 4
+    }
+    tick()
+    const id = window.setInterval(tick, 60000 / tempo)
+    return () => {
+      window.clearInterval(id)
+      void ctx?.close().catch(() => {})
+    }
+  }, [running, tempo])
+
+  // Tap tempo: average the last few taps, so setting a song's pulse needs no guess.
+  function tap() {
+    const now = performance.now()
+    const taps = tapsRef.current.filter((t) => now - t < 3000)
+    taps.push(now)
+    tapsRef.current = taps.slice(-5)
+    if (tapsRef.current.length < 2) return
+    const gaps: number[] = []
+    for (let i = 1; i < tapsRef.current.length; i++)
+      gaps.push(tapsRef.current[i] - tapsRef.current[i - 1])
+    const avg = gaps.reduce((a, b) => a + b, 0) / gaps.length
+    if (avg > 200) onChange(Math.min(240, Math.max(30, Math.round(60000 / avg))))
+  }
+
+  return (
+    <div className="song-metronome">
+      <div className="metro-row">
+        <button onClick={() => setRunning((r) => !r)}>
+          {running ? 'Stop metronome' : 'Start metronome'}
+        </button>
+        <label className="tempo-control">
+          BPM
+          <input
+            type="number"
+            min={30}
+            max={240}
+            value={tempo}
+            onChange={(e) =>
+              onChange(Math.min(240, Math.max(30, Number(e.target.value) || 120)))
+            }
+          />
+        </label>
+        <button className="quiet" onClick={() => onChange(Math.max(30, tempo - 5))}>−5</button>
+        <button className="quiet" onClick={() => onChange(Math.min(240, tempo + 5))}>+5</button>
+        <button className="quiet" onClick={tap}>Tap tempo</button>
+        <span className="metro-beats" aria-hidden="true">
+          {[0, 1, 2, 3].map((b) => (
+            <span key={b} className={beat === b ? 'metro-beat active' : 'metro-beat'} />
+          ))}
+        </span>
+      </div>
+      <p className="muted">
+        {running ? `${tempo} BPM` : `Metronome at ${tempo} BPM`} —{' '}
+        {caption ?? "this song's tempo, saved with the song and used by the play-along."}
+      </p>
     </div>
   )
 }

@@ -280,11 +280,22 @@ export function scheduleBass(
 }
 
 // The metronome keeps a low knock plus its bright tick.
-export function scheduleClick(ctx: BaseAudioContext, bus: AudioNode, when: number): void {
-  const layers: { freq: number; level: number; length: number }[] = [
-    { freq: 1400, level: 1.0, length: 0.14 },
-    { freq: 700, level: 0.8, length: 0.2 },
-  ]
+export function scheduleClick(
+  ctx: BaseAudioContext,
+  bus: AudioNode,
+  when: number,
+  accent = false,
+): void {
+  // The first beat of the bar is higher so the pulse is audible without a screen.
+  const layers: { freq: number; level: number; length: number }[] = accent
+    ? [
+        { freq: 1760, level: 1.0, length: 0.14 },
+        { freq: 880, level: 0.8, length: 0.2 },
+      ]
+    : [
+        { freq: 1400, level: 1.0, length: 0.14 },
+        { freq: 700, level: 0.8, length: 0.2 },
+      ]
   layers.forEach((layer) => {
     const osc = ctx.createOscillator()
     const gain = ctx.createGain()
@@ -348,8 +359,12 @@ export function playChordWithClick(
   scheduleClick(ctx, bus, when)
 }
 
-export function playMetronomeTick(ctx: BaseAudioContext, volume = 0.9): void {
-  scheduleClick(ctx, createMasterChain(ctx, volume), ctx.currentTime)
+export function playMetronomeTick(
+  ctx: BaseAudioContext,
+  volume = 0.9,
+  accent = false,
+): void {
+  scheduleClick(ctx, createMasterChain(ctx, volume), ctx.currentTime, accent)
 }
 
 type Stats = { peak: number; peakDb: number; rms: number; rmsDb: number }
