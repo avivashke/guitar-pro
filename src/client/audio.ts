@@ -37,7 +37,10 @@ export function createMasterChain(ctx: BaseAudioContext, volume: number): GainNo
   const shaper = ctx.createWaveShaper()
   shaper.curve = softClipCurve()
   shaper.oversample = '2x'
-  bus.connect(shaper).connect(ctx.destination)
+  // Trim the driven signal back below full scale so peaks stay around -1.5 dBFS.
+  const out = ctx.createGain()
+  out.gain.value = 0.84
+  bus.connect(shaper).connect(out).connect(ctx.destination)
   return bus
 }
 
@@ -90,8 +93,8 @@ export function scheduleStrum(
 // same band instead of being a single high transient.
 export function scheduleClick(ctx: BaseAudioContext, bus: AudioNode, when: number): void {
   const layers: { freq: number; level: number; length: number }[] = [
-    { freq: 1400, level: 0.85, length: 0.11 },
-    { freq: 700, level: 0.55, length: 0.16 },
+    { freq: 1400, level: 1.0, length: 0.14 },
+    { freq: 700, level: 0.8, length: 0.2 },
   ]
   layers.forEach((layer) => {
     const osc = ctx.createOscillator()

@@ -1332,9 +1332,9 @@ function PlayAlong({ song }: { song: Song }) {
   const bpm = song.bpm && song.bpm > 0 ? song.bpm : 120
   const [playing, setPlaying] = useState(false)
   const [index, setIndex] = useState(0)
-  const [volume, setVolume] = useState(0.8)
+  const [volume, setVolume] = useState(0.9)
   const indexRef = useRef(0)
-  const volumeRef = useRef(0.8)
+  const volumeRef = useRef(0.9)
   const timerRef = useRef<number | null>(null)
   const audioCtxRef = useRef<AudioContext | null>(null)
   const intervalMs = (60000 / bpm) * 2 // two beats per chord
