@@ -259,3 +259,174 @@ test('guest mode gives each browser its own library without an auth provider', a
     ).status,
   ).toBe(403)
 })
+
+// A stand-in for Microsoft Graph: paged page list, per-page HTML, nothing else.
+type MockPage = {
+  id: string
+  title: string
+  html: string
+}
+
+function installGraphMock(pages: MockPage[]) {
+  const originalFetch = globalThis.fetch
+  let listRequests = 0
+  const byId = new Map(pages.map((p) => [p.id, p]))
+  const contentUrl = (id: string) =>
+    `https://graph.microsoft.com/v1.0/me/onenote/pages/${id}/content`
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url
+    if (url.startsWith('https://graph.microsoft.com/v1.0/me/onenote/pages?')) {
+      listRequests++
+      if (url.includes('$skiptoken=second')) {
+        return new Response(JSON.stringify({ value: pages.slice(2).map(toGraph) }), {
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response(
+        JSON.stringify({
+          value: pages.slice(0, 2).map(toGraph),
+          '@odata.nextLink':
+            'https://graph.microsoft.com/v1.0/me/onenote/pages?$skiptoken=second',
+        }),
+        { headers: { 'Content-Type': 'application/json' } },
+      )
+    }
+    const page = [...byId.values()].find((p) => contentUrl(p.id) === url)
+    if (page) return new Response(page.html, { headers: { 'Content-Type': 'text/html' } })
+    return originalFetch(input as never, init)
+  }) as typeof fetch
+  return {
+    listRequests: () => listRequests,
+    restore: () => {
+      globalThis.fetch = originalFetch
+    },
+  }
+  function toGraph(p: MockPage) {
+    return {
+      id: p.id,
+      title: p.title,
+      contentUrl: contentUrl(p.id),
+      parentNotebook: { displayName: 'My Notebook' },
+      parentSection: { displayName: 'Songs' },
+    }
+  }
+}
+
+test('OneNote import pages through Graph, keeps only song pages and never duplicates', async () => {
+  const user = 'onenote-user'
+  expect(
+    (
+      await call('/api/onedrive/token', user, 'POST', {
+        access_token: 'graph-test-token',
+        expires_in: 3600,
+      })
+    ).status,
+  ).toBe(200)
+
+  const graph = installGraphMock([
+    {
+      id: 'page-1',
+      // The title carries the app suffix OneNote appends when sharing a page.
+      title: 'Wonderwall - My Notebook - OneNote',
+      html:
+        '<html><head><style>p{color:#333}</style></head><body>' +
+        '<p>Em7  G</p>' +
+        '<p>Today is gonna be the day &amp; that&#39;s for sure</p>' +
+        '<script>track()</script></body></html>',
+    },
+    {
+      id: 'page-2',
+      title: 'Practice plan',
+      // Prose notes with no chords and no lyric sections: must be skipped.
+      html:
+        '<p>Buy new strings</p><p>Warm up with scales and practise the solo slowly every day.</p>',
+    },
+    {
+      id: 'page-3',
+      // Nested markup, an escaped character and a manual line break.
+      title: 'בלוז כנעני',
+      html:
+        '<div><p><b>C</b> <i>G7</i></p><ul><li>la la &lt;3</li></ul>' +
+        '<p>line one<br>line two</p></div>',
+    },
+    {
+      id: 'page-4',
+      title: 'Corcovado',
+      html: '<p>Am6  Dm7</p><p>quiet chords</p>',
+    },
+  ])
+
+  try {
+    const first = await call('/api/onenote/import', user, 'POST', { maxPages: 50 })
+    expect(first.status).toBe(200)
+    const result = (await first.json()) as {
+      imported: number
+      totalPages: number
+      skipped?: string[]
+      errors?: string[]
+    }
+    // Two list calls: the second page of results is only reachable via @odata.nextLink.
+    expect(graph.listRequests()).toBe(2)
+    expect(result.totalPages).toBe(4)
+    expect(result.imported).toBe(3)
+    expect(result.errors).toBeUndefined()
+    expect(result.skipped).toEqual(['Practice plan'])
+
+    const listed = (await (await call('/api/songs', user)).json()) as {
+      songs: { id: string; title: string; artist?: string; body: string }[]
+    }
+    expect(listed.songs).toHaveLength(3)
+
+    const byTitle = new Map(listed.songs.map((s) => [s.title, s]))
+    expect([...byTitle.keys()].sort()).toEqual(
+      ['Corcovado', 'Wonderwall', 'בלוז כנעני'].sort(),
+    )
+    for (const song of listed.songs) {
+      expect(song.artist).toBe('My Notebook')
+      expect(song.body).not.toMatch(/<[a-z/]/i)
+      expect(song.body).not.toMatch(/&(amp|lt|gt|quot|#39);/i)
+    }
+
+    const wonderwall = byTitle.get('Wonderwall')!
+    expect(wonderwall.body).toBe(
+      "Em7  G\nToday is gonna be the day & that's for sure",
+    )
+    expect(byTitle.get('Corcovado')!.body).toBe('Am6  Dm7\nquiet chords')
+    expect(byTitle.get('בלוז כנעני')!.body).toBe('C G7\nla la <3\nline one\nline two')
+
+    // The library's search finds an imported song by title or artist.
+    const matching = listed.songs.filter((s) =>
+      `${s.title} ${s.artist ?? ''}`.toLowerCase().includes('wonder'),
+    )
+    expect(matching.map((s) => s.title)).toEqual(['Wonderwall'])
+
+    // Every imported song opens through the normal library route.
+    const opened = await call(`/api/songs/${wonderwall.id}`, user)
+    expect(opened.status).toBe(200)
+    expect(await opened.json()).toMatchObject({
+      song: { title: 'Wonderwall', artist: 'My Notebook' },
+    })
+
+    // A second run must not create a single duplicate.
+    const second = await call('/api/onenote/import', user, 'POST', { maxPages: 50 })
+    expect(second.status).toBe(200)
+    const again = (await second.json()) as {
+      imported: number
+      skipped?: string[]
+    }
+    expect(again.imported).toBe(0)
+    expect(again.skipped?.join(' ')).toContain('already imported')
+    const after = (await (await call('/api/songs', user)).json()) as {
+      songs: { title: string; body: string }[]
+    }
+    expect(after.songs).toHaveLength(3)
+    expect(new Set(after.songs.map((s) => s.title)).size).toBe(3)
+  } finally {
+    graph.restore()
+  }
+})

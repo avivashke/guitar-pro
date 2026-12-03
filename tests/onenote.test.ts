@@ -30,3 +30,13 @@ test('only pages with chords or sections count as songs', () => {
   expect(looksLikeSongPage('shopping list\nmilk, eggs, bread')).toBe(false)
   expect(looksLikeSongPage('short')).toBe(false)
 })
+
+test('a short chord sheet still counts, but a sentence starting with A does not', () => {
+  expect(looksLikeSongPage('Am6  Dm7\nquiet chords')).toBe(true)
+  expect(looksLikeSongPage('Am6  Dm7')).toBe(true)
+  expect(looksLikeSongPage('A quiet night in the studio with friends')).toBe(false)
+})
+
+test('ChordPro pages are recognised even with one chord per lyric line', () => {
+  expect(looksLikeSongPage('la la [Em7]la la la\nla la [G]la la la')).toBe(true)
+})
