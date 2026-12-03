@@ -197,17 +197,17 @@ export function scheduleStrum(
   const tail = opts.tail ?? NOTE_TAIL
   const level = opts.level ?? 1
   const ordered = opts.up ? [...midis].reverse() : midis
-  const amp = (1.5 / Math.sqrt(midis.length)) * level
+  const amp = (2.2 / Math.sqrt(midis.length)) * level
   // Body resonance: a quiet sustained layer under the pluck, the way a guitar's
   // soundboard keeps ringing after the string is struck. This is what carries the
   // chord in the 300 Hz - 4 kHz band without turning the strum into a synth pad.
-  const bodyAmp = (1.05 / midis.length) * level
+  const bodyAmp = (1.15 / midis.length) * level
   ordered.forEach((m, i) => {
     const freq = 440 * Math.pow(2, (m - 69) / 12)
     const jitter = (Math.random() - 0.5) * 0.007
     const start = Math.max(0, when + i * (opts.up ? 0.011 : 0.013) + jitter)
 
-    const buffer = pluckBuffer(ctx, freq, Math.min(2.4, tail + 0.4), 0.985)
+    const buffer = pluckBuffer(ctx, freq, Math.min(1.4, tail + 0.2), 0.985)
     const src = ctx.createBufferSource()
     src.buffer = buffer
     // Slight detune per string so repeated strums are never identical.
