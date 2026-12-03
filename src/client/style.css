@@ -50,19 +50,15 @@ button.active { background: #4a7a5a; }
 .chord-token { color: #d4a574; font-weight: 600; cursor: pointer; margin-right: 6px; }
 .chord-token:hover, .chord-inline:hover { text-decoration: underline; }
 .chord-hover-tooltip {
-  position: absolute;
-  bottom: 100%;
-  left: 50%;
-  transform: translateX(-50%);
+  position: fixed;
   z-index: 50;
-  width: 120px;
+  width: min(210px, calc(100vw - 24px));
   background: #161a16;
   border: 1px solid #3a403a;
   border-radius: 10px;
   padding: 6px;
   box-shadow: 0 8px 24px rgba(0,0,0,0.5);
   pointer-events: none;
-  margin-bottom: 4px;
 }
 .chord-hover-tooltip .chord-diagram { width: 100%; height: auto; }
 .chord-hover-name { display: block; text-align: center; font-size: 12px; font-weight: 700; color: #d4a574; margin-top: 4px; }
@@ -75,7 +71,8 @@ button.active { background: #4a7a5a; }
 .voicing-nav { display: flex; align-items: center; gap: 8px; justify-content: center; margin: 8px 0; }
 .fret-label { text-align: center; font-size: 11px; color: #8a9a7a; }
 .positions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.positions button { background: #1a1f1a; padding: 4px; border: 1px solid #2a2f2a; border-radius: 8px; width: 96px; }
+/* Big enough that the string labels and muted-string marks stay legible. */
+.positions button { background: #1a1f1a; padding: 4px; border: 1px solid #2a2f2a; border-radius: 8px; width: 196px; max-width: 100%; }
 .positions .chord-diagram { width: 100%; }
 .positions button.active { border-color: #9ab89a; }
 .theory { background: #0f1210; border: 1px solid #2a2f2a; padding: 12px; border-radius: 8px; white-space: pre-wrap; font-size: 12px; color: #c8c6c1; margin-top: 8px; }

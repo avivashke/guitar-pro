@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useCallback } from 'react'
+import { useEffect, useState, useRef, useCallback, type MouseEvent as ReactMouseEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 if (typeof (Uint8Array.prototype as any).toHex !== 'function') {
   (Uint8Array.prototype as any).toHex = function (this: Uint8Array): string {
@@ -100,8 +100,19 @@ const STRING_NAMES_LONG = ['low E', 'A', 'D', 'G', 'B', 'high e']
 // ---------- Chord diagram SVG ----------
 // Printed-chart style card: note-name chips on the fretboard, interval labels on the
 // right of each row, light dots for the other chord tones, muted "×", red finger numbers.
-function ChordDiagram({ voicing, name }: { voicing: ChordVoicing; name: string }) {
-  const frets = voicing.frets
+function ChordDiagram({ voicing, name }: { voicing?: ChordVoicing; name: string }) {
+  // Unknown or unparseable chords have no shape: show a readable placeholder
+  // instead of an empty or broken fretboard.
+  if (!voicing || !Array.isArray(voicing.frets) || voicing.frets.length === 0) {
+    return (
+      <svg className="chord-diagram" viewBox="0 0 226 120" role="img" aria-label={`${name}: no fingering available`}>
+        <rect x={0.5} y={0.5} width={225} height={119} rx={14} fill="#f7f4ec" stroke="#e4ddcd" />
+        <text x={113} y={56} textAnchor="middle" fontSize={14} fontWeight={700} fill="#4f4a3f">{name}</text>
+        <text x={113} y={78} textAnchor="middle" fontSize={10.5} fill="#8d8779">no fingering available</text>
+      </svg>
+    )
+  }
+  const frets = Array.from({ length: 6 }, (_, i) => voicing.frets[i] ?? 'x')
   const baseFret = voicing.baseFret || 1
   const startFret = baseFret > 1 ? baseFret : 1
   const numFrets = 5
@@ -259,8 +270,8 @@ function ChordDiagram({ voicing, name }: { voicing: ChordVoicing; name: string }
           </g>
         )
       })}
-      <text x={w / 2} y={h - 8} fontSize={9} textAnchor="middle" fill="#8d8779">
-        ○ open · ● fretted · × muted (don&apos;t play)
+      <text x={w / 2} y={h - 8} fontSize={9.5} textAnchor="middle" fill="#8d8779">
+        ○ open · ● fretted · × muted
       </text>
     </svg>
   )
@@ -276,13 +287,13 @@ interface LyricModalProps {
 function ChordModal({ chord, onClose, lyrics }: LyricModalProps) {
   const [voicingIdx, setVoicingIdx] = useState(0)
   const voicings = generateVoicings(chord, 8)
-  const v = voicings[Math.min(voicingIdx, voicings.length - 1)]
+  const v = voicings.length ? voicings[Math.min(voicingIdx, voicings.length - 1)] : null
   const notes = chordNotes(chord)
   const ivs = chordIntervals(chord)
   const theory = chordTheory(chord)
   const [showTheory, setShowTheory] = useState(false)
-  const playedStrings = v.frets.flatMap((f, i) => (f === 'x' ? [] : [STRING_NAMES_LONG[i]]))
-  const mutedStrings = v.frets.flatMap((f, i) => (f === 'x' ? [STRING_NAMES_LONG[i]] : []))
+  const playedStrings = v ? v.frets.flatMap((f, i) => (f === 'x' ? [] : [STRING_NAMES_LONG[i]])) : []
+  const mutedStrings = v ? v.frets.flatMap((f, i) => (f === 'x' ? [STRING_NAMES_LONG[i]] : [])) : []
 
   function playChordSound() {
     try {
@@ -303,21 +314,29 @@ function ChordModal({ chord, onClose, lyrics }: LyricModalProps) {
         <div className="modal-body">
           <div className="chord-modal-grid">
             <div>
-              <ChordDiagram voicing={v} name={chord} />
-              <div className="voicing-nav">
-                <button className="quiet" disabled={voicingIdx <= 0} onClick={() => setVoicingIdx((i) => Math.max(0, i - 1))}>◀</button>
-                <span>{voicingIdx + 1} / {voicings.length}</span>
-                <button className="quiet" disabled={voicingIdx >= voicings.length - 1} onClick={() => setVoicingIdx((i) => Math.min(voicings.length - 1, i + 1))}>▶</button>
-              </div>
-              <div className="fret-label">base fret: {v.baseFret}</div>
+              <ChordDiagram voicing={v ?? undefined} name={chord} />
+              {voicings.length > 0 && (
+                <div className="voicing-nav">
+                  <button className="quiet" disabled={voicingIdx <= 0} onClick={() => setVoicingIdx((i) => Math.max(0, i - 1))}>◀</button>
+                  <span>{voicingIdx + 1} / {voicings.length}</span>
+                  <button className="quiet" disabled={voicingIdx >= voicings.length - 1} onClick={() => setVoicingIdx((i) => Math.min(voicings.length - 1, i + 1))}>▶</button>
+                </div>
+              )}
+              {v && <div className="fret-label">base fret: {v.baseFret}</div>}
               <button onClick={playChordSound}>🔊 Play</button>
             </div>
             <div>
               <p><strong>Notes:</strong> {notes.join(' – ')}</p>
               <p><strong>Intervals:</strong> {ivs.join(', ')}</p>
-              <p><strong>Fingering (strings low→high):</strong> {v.frets.map((f) => (f === 'x' ? 'x' : f)).join(' ')}</p>
-              <p><strong>Played strings:</strong> {playedStrings.join(', ') || 'none'}{playedStrings.length < 6 ? '' : ' (all six)'}</p>
-              <p><strong>Muted strings:</strong> {mutedStrings.length ? mutedStrings.join(', ') : 'none'}</p>
+              {v ? (
+                <>
+                  <p><strong>Fingering (strings low→high):</strong> {v.frets.map((f) => (f === 'x' ? 'x' : f)).join(' ')}</p>
+                  <p><strong>Played strings:</strong> {playedStrings.join(', ') || 'none'}{playedStrings.length < 6 ? '' : ' (all six)'}</p>
+                  <p><strong>Muted strings:</strong> {mutedStrings.length ? mutedStrings.join(', ') : 'none'}</p>
+                </>
+              ) : (
+                <p><strong>No fingering data for this chord.</strong></p>
+              )}
               <button onClick={() => setShowTheory((s) => !s)}>
                 {showTheory ? 'Hide theory' : 'Expand theory & positions'}
               </button>
@@ -337,14 +356,18 @@ function ChordModal({ chord, onClose, lyrics }: LyricModalProps) {
                   </div>
                 </div>
               )}
-              <h4>Other positions</h4>
-              <div className="positions">
-                {voicings.map((vv, i) => (
-                  <button key={i} className={i === voicingIdx ? 'active' : ''} onClick={() => setVoicingIdx(i)}>
-                    <ChordDiagram voicing={vv} name={chord} />
-                  </button>
-                ))}
-              </div>
+              {voicings.length > 1 && (
+                <>
+                  <h4>Other positions</h4>
+                  <div className="positions">
+                    {voicings.map((vv, i) => (
+                      <button key={i} className={i === voicingIdx ? 'active' : ''} onClick={() => setVoicingIdx(i)}>
+                        <ChordDiagram voicing={vv} name={chord} />
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -355,20 +378,33 @@ function ChordModal({ chord, onClose, lyrics }: LyricModalProps) {
 
 // ---------- Hover tooltip chord ----------
 function HoverChord({ chord, onChordClick, className }: { chord: string; onChordClick: (c: string) => void; className: string }) {
-  const [hovered, setHovered] = useState(false)
+  const [tip, setTip] = useState<{ x: number; y: number; below: boolean } | null>(null)
   const voicings = generateVoicings(chord, 1)
   const v = voicings[0]
+  // Fixed positioning clamped to the window keeps the diagram, its string labels and
+  // the muted-string legend on screen even for chords at the very edge of the sheet.
+  function showTip(e: ReactMouseEvent<HTMLSpanElement>) {
+    const r = e.currentTarget.getBoundingClientRect()
+    const half = 113
+    const x = Math.min(Math.max(r.left + r.width / 2, half), window.innerWidth - half)
+    const below = r.top < 240
+    setTip({ x, y: below ? r.bottom + 6 : r.top - 6, below })
+  }
   return (
     <span
       className={className}
       onClick={() => onChordClick(chord)}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      onMouseEnter={showTip}
+      onMouseLeave={() => setTip(null)}
       style={{ position: 'relative', display: 'inline-block' }}
     >
       {chord}
-      {hovered && v && (
-        <span className="chord-hover-tooltip" role="tooltip">
+      {tip && v && (
+        <span
+          className="chord-hover-tooltip"
+          role="tooltip"
+          style={{ left: tip.x, top: tip.y, transform: tip.below ? 'translate(-50%, 0)' : 'translate(-50%, -100%)' }}
+        >
           <ChordDiagram voicing={v} name={chord} />
           <span className="chord-hover-name">{chord}</span>
         </span>
