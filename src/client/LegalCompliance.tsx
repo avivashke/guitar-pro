@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 export type LegalTab = 'a11y' | 'privacy' | 'terms'
 
@@ -36,7 +36,19 @@ export function PrivacyStorageBanner({
   onYoutubeConsentChange: (v: boolean) => void
   onOpenLegal: (tab: LegalTab) => void
 }) {
-  const dismissed = hasStorageConsent()
+  // The choice is remembered in localStorage, but that write does not re-render the
+  // app: keep the banner's own visibility in state so accepting actually closes it.
+  const [dismissed, setDismissed] = useState(hasStorageConsent)
+
+  function accept(youtube: boolean) {
+    try {
+      localStorage.setItem(CONSENT_KEY, 'accepted')
+    } catch {}
+    onYoutubeConsentChange(youtube)
+    saveYoutubeConsent(youtube)
+    setDismissed(true)
+  }
+
   if (dismissed) return null
 
   return (
@@ -47,29 +59,10 @@ export function PrivacyStorageBanner({
           ובעוגיית הפעלה מאובטחת (<code>HttpOnly</code>) לשמירת ספריית השירים שלך. הטמעת נגני YouTube נטענת רק בהסכמה מפורשת.
         </p>
         <div className="consent-actions">
-          <button
-            type="button"
-            onClick={() => {
-              try {
-                localStorage.setItem(CONSENT_KEY, 'accepted')
-              } catch {}
-              onYoutubeConsentChange(true)
-              saveYoutubeConsent(true)
-            }}
-          >
+          <button type="button" onClick={() => accept(true)}>
             אישור מלא (כולל נגני YouTube)
           </button>
-          <button
-            type="button"
-            className="quiet"
-            onClick={() => {
-              try {
-                localStorage.setItem(CONSENT_KEY, 'accepted')
-              } catch {}
-              onYoutubeConsentChange(false)
-              saveYoutubeConsent(false)
-            }}
-          >
+          <button type="button" className="quiet" onClick={() => accept(false)}>
             חיוני בלבד (ללא YouTube)
           </button>
           <button type="button" className="quiet" onClick={() => onOpenLegal('privacy')}>
