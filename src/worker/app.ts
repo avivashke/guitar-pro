@@ -4,7 +4,7 @@ import { Hono, type Context, type Handler } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { getCookie, setCookie } from 'hono/cookie'
 import { appOrigin, currentUser, isLocalPreview, type Env } from './auth'
-import { ensureSchema, mapSong, type SongRow } from './db'
+import { ensureSchema, guestCookieSecret, mapSong, type SongRow } from './db'
 import { cleanOneNoteTitle, looksLikeSongPage, oneNoteHtmlToText } from '../shared/onenote'
 import { parseUgResults } from '../shared/search'
 
@@ -226,6 +226,36 @@ function guestSecretFallback(): string {
   return ephemeralGuestSecret
 }
 
+const storedGuestSecrets = new WeakMap<D1Database, string>()
+
+/**
+ * The key that signs an anonymous library's cookie. It has to outlive one Worker
+ * isolate: a key that changes between isolates makes every existing cookie fail
+ * verification, and the browser silently becomes a different, empty library —
+ * the database keeps the old songs, the person just cannot reach them. Without a
+ * configured GUEST_COOKIE_SECRET we mint one once and store it next to the songs
+ * it protects, so anonymous libraries persist across isolates and deploys with no
+ * setup at all.
+ */
+async function signingSecret(c: Context<AppContext>): Promise<string> {
+  if (c.env.GUEST_COOKIE_SECRET) return c.env.GUEST_COOKIE_SECRET
+  const db = c.env.DB
+  if (!db) return guestSecretFallback()
+  const cached = storedGuestSecrets.get(db)
+  if (cached) return cached
+  try {
+    const secret = await guestCookieSecret(db)
+    if (secret) {
+      storedGuestSecrets.set(db, secret)
+      return secret
+    }
+  } catch {
+    // A database that cannot store the key still gets a working (isolate-local)
+    // guest session instead of a failed request.
+  }
+  return guestSecretFallback()
+}
+
 const ALLOWED_FETCH_HOSTS = new Set([
   'tabs.ultimate-guitar.com',
   'www.ultimate-guitar.com',
@@ -327,7 +357,7 @@ export function createApp(
   { guestMode = authenticate === currentUser }: { guestMode?: boolean } = {},
 ) {
   const guest = async (c: Context<AppContext>): Promise<FreebuffUser> => {
-    const secret = c.env.GUEST_COOKIE_SECRET || guestSecretFallback()
+    const secret = await signingSecret(c)
     const existing = await verifyGuestValue(getCookie(c, GUEST_COOKIE), secret)
     if (existing)
       return { sub: `guest:${existing}`, name: 'Guest' }
@@ -370,12 +400,14 @@ export function createApp(
     const user = await identify(c)
     return c.json({
       user,
+      // A guest stays a guest even when sign-in is configured: the UI has to say the
+      // library lives in this browser rather than claim an account that is not used.
       mode: isLocalPreview(c.req.raw, c.env)
         ? 'local'
-        : c.env.FREEBUFF_CLIENT_ID && c.env.APP_ORIGIN
-          ? 'freebuff'
-          : user?.sub.startsWith('guest:')
-            ? 'guest'
+        : user?.sub.startsWith('guest:')
+          ? 'guest'
+          : c.env.FREEBUFF_CLIENT_ID && c.env.APP_ORIGIN
+            ? 'freebuff'
             : 'setup',
       database: Boolean(c.env.DB),
     })

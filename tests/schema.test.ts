@@ -81,6 +81,12 @@ test('an old database gets its missing columns, its indexes and a working insert
     .first<{ name: string }>()
   expect(index?.name).toBe('songs_folder_id')
 
+  // Anonymous libraries keep their signing key here, so the table must exist too.
+  const settings = await db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'app_settings'")
+    .first<{ name: string }>()
+  expect(settings?.name).toBe('app_settings')
+
   // Running it again is a no-op, not a duplicate-column error.
   await expect(ensureSchema(db)).resolves.toBeUndefined()
 })

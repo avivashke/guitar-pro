@@ -43,6 +43,13 @@ const tables = [
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   )`,
+  // Small key/value store for settings that must outlive one isolate, such as the
+  // key that signs anonymous (no account) library cookies.
+  `CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS onedrive_tokens (
     owner_sub TEXT PRIMARY KEY,
     access_token TEXT NOT NULL,
@@ -123,6 +130,27 @@ export function ensureSchema(db: D1Database): Promise<void> {
     ready.set(db, pending)
   }
   return pending
+}
+
+const GUEST_SECRET_KEY = 'guest_cookie_secret'
+
+/**
+ * The key that signs an anonymous library's cookie, minted once and kept in D1 so it
+ * survives isolates and deploys. A per-isolate key makes every existing cookie fail
+ * verification, and the browser silently opens a different, empty library while the
+ * old songs are still in the database.
+ */
+export async function guestCookieSecret(db: D1Database): Promise<string> {
+  await ensureSchema(db)
+  await db
+    .prepare('INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)')
+    .bind(GUEST_SECRET_KEY, `${crypto.randomUUID()}${crypto.randomUUID()}`, Date.now())
+    .run()
+  const row = await db
+    .prepare('SELECT value FROM app_settings WHERE key = ?')
+    .bind(GUEST_SECRET_KEY)
+    .first<{ value: string }>()
+  return row?.value?.trim() || ''
 }
 
 export type SongRow = {

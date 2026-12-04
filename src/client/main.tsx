@@ -1185,7 +1185,12 @@ function App() {
       <main id="main-content" tabIndex={-1}>
 
       {session?.mode === 'local' && <p className="notice">Local preview mode. Publish to use Freebuff accounts.</p>}
-      {session?.mode === 'guest' && <p className="notice">Guest mode — your songs are saved for this browser only.</p>}
+      {session?.mode === 'guest' && (
+        <p className="notice">
+          No account needed — your songs are saved in the app&apos;s Cloudflare database
+          for this browser.
+        </p>
+      )}
       {session && !enabled && <p className="notice">{session.mode === 'setup' || !session.database ? 'App still being set up.' : 'Sign in to save songs.'}</p>}
       {error && <p role="alert" className="error" lang="he" dir="auto">{error}</p>}
 

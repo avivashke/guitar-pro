@@ -34,6 +34,14 @@ CREATE TABLE IF NOT EXISTS folders (
   updated_at INTEGER NOT NULL
 );
 
+-- Settings that must outlive a single Worker isolate (e.g. the key that signs
+-- anonymous-library cookies).
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS onedrive_tokens (
   owner_sub TEXT PRIMARY KEY,
   access_token TEXT NOT NULL,
