@@ -693,6 +693,7 @@ function App() {
   const playerRef = useRef<HTMLAudioElement | null>(null)
   const [lyricsStatus, setLyricsStatus] = useState<'idle' | 'searching' | 'missing'>('idle')
   const [lyricsLang, setLyricsLang] = useState<string | null>(null)
+  const sheetMergeTriedRef = useRef(new Set<string>())
   const lyricsTriedRef = useRef(new Set<string>())
 
   const [uploadRightsAck, setUploadRightsAck] = useState(false)
@@ -736,6 +737,15 @@ function App() {
     if (view !== 'song' || !currentSong) return
     if (currentSong.lyrics?.length) {
       setLyricsStatus('idle')
+      // A song saved before versions existed still gains the sheet's own language,
+      // without another network lookup.
+      if (!sheetMergeTriedRef.current.has(currentSong.id)) {
+        sheetMergeTriedRef.current.add(currentSong.id)
+        const sheet = sheetLyrics(currentSong.body)
+        if (sheet && !currentSong.lyrics.some((version) => version.lang === sheet.lang)) {
+          void persistLyrics(currentSong, mergeLyricVersions(currentSong.lyrics, sheet))
+        }
+      }
       return
     }
     void attachLyrics(currentSong)
@@ -932,21 +942,25 @@ function App() {
       return
     }
     setLyricsStatus('idle')
-    const withWords = { ...song, lyrics, updatedAt: Date.now() }
-    setCurrentSong((cur) =>
-      cur && cur.id === song.id && !cur.lyrics?.length ? { ...cur, lyrics } : cur,
-    )
+    await persistLyrics(song, lyrics)
+  }
+
+  // Store the versions on the song (and in D1 for a saved song), updating whatever
+  // copy is on screen even when it already had words.
+  async function persistLyrics(song: Song, versions: LyricVersion[]) {
+    setCurrentSong((cur) => (cur && cur.id === song.id ? { ...cur, lyrics: versions } : cur))
     if (song.id.startsWith('tmp-')) return
+    const withWords = { ...song, lyrics: versions, updatedAt: Date.now() }
     setSongs((prev) => prev.map((s) => (s.id === song.id ? withWords : s)))
     try {
       const r = await request<{ song: Song }>(`/api/songs/${song.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lyrics }),
+        body: JSON.stringify({ lyrics: versions }),
       })
       setSongs((prev) => prev.map((s) => (s.id === r.song.id ? r.song : s)))
       setCurrentSong((cur) =>
-        cur && cur.id === r.song.id && !cur.lyrics?.length ? { ...cur, lyrics } : cur,
+        cur && cur.id === r.song.id ? { ...cur, lyrics: versions } : cur,
       )
     } catch {
       // The words still show in this session; saving manually retries the write.
