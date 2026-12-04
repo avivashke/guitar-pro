@@ -57,14 +57,37 @@ export function scoreSheet(text: string): SheetScore {
   }
 }
 
-/** The fullest sheet of the candidates, with every candidate scored for display. */
+function titleWords(title: string): string[] {
+  return title
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word.length > 2)
+}
+
+/**
+ * The fullest sheet of the candidates. With a query, sheets whose title matches the
+ * searched song are preferred: a long mashup of two songs scores higher on length
+ * alone, but it is not the song the listener asked for.
+ */
 export function pickBestSheets(
   candidates: SheetCandidate[],
+  query?: string,
 ): { best: SheetCandidate; ranked: (SheetCandidate & { score: SheetScore })[] } | null {
   const scored = candidates
     .filter((candidate) => candidate.text.trim().length > 10)
     .map((candidate) => ({ ...candidate, score: scoreSheet(candidate.text) }))
     .sort((a, b) => b.score.total - a.score.total)
   if (!scored.length) return null
+
+  const wanted = query ? titleWords(query) : []
+  if (wanted.length) {
+    const onTopic = scored.filter((candidate) => {
+      const words = titleWords(candidate.title ?? '')
+      const coverage = wanted.filter((word) => words.some((w) => w.includes(word))).length
+      // Every word of the query, and not many extra ones (a mashup or a compilation).
+      return coverage === wanted.length && words.length <= wanted.length + 2
+    })
+    if (onTopic.length) return { best: onTopic[0], ranked: scored }
+  }
   return { best: scored[0], ranked: scored }
 }

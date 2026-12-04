@@ -320,3 +320,14 @@ test('normalising an already clean sheet changes nothing', () => {
   expect(normalizeChordSheet(sheet)).toBe(sheet)
   expect(normalizeChordSheet(normalizeChordSheet(sheet))).toBe(sheet)
 })
+
+test('bracketed section labels are never turned into chords', () => {
+  expect(isSectionLabel('Verse1')).toBe(true)
+  expect(isSectionLabel('Chorus 2')).toBe(true)
+  expect(isSectionLabel('Pre-Chorus')).toBe(true)
+  expect(chordSegments('[Verse1]').every((segment) => !segment.chord)).toBe(true)
+  expect(chordSegments('[G]When you were [B]here before').map((s) => s.chord)).toEqual([
+    'G',
+    'B',
+  ])
+})

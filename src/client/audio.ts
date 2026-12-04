@@ -659,14 +659,14 @@ export function playPianoPattern(
   const seconds = Math.min(4.2, Math.max(1.8, interval * 1.5))
   const spread = style === 'ballad' ? 0.085 : 0.04
   schedulePianoChord(ctx, bus, chord, when, {
-    level: 0.5,
+    level: 0.85,
     seconds,
     spread,
   })
   if (style !== 'ballad') {
     const second = style === 'jazz' ? interval * 0.66 : interval * 0.5
     schedulePianoChord(ctx, bus, chord, when + second, {
-      level: 0.24,
+      level: 0.4,
       seconds: Math.max(1.2, seconds - second),
       spread,
       bass: false,
@@ -680,5 +680,5 @@ export function playPianoChord(
   when = ctx.currentTime,
   volume = 0.9,
 ): void {
-  schedulePianoChord(ctx, pianoBus(ctx, volume), chord, when, { level: 0.5 })
+  schedulePianoChord(ctx, pianoBus(ctx, volume), chord, when, { level: 0.7 })
 }

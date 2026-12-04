@@ -32,8 +32,9 @@ import {
 import type { Song, Session } from '../shared/types'
 import { detectPitch, noteForFrequency } from '../shared/pitch'
 import { lyricsWithChords } from './align'
-import { activeOccurrence, buildTimeline, totalDuration } from './timeline'
+import { activeOccurrence, buildTimeline, totalDuration, wordsOf } from './timeline'
 import { pickBestSheets } from './pick'
+import { pianoStyleFor } from '../shared/tempo'
 import {
   ISRAELI_CATEGORIES,
   ISRAELI_SONGS,
@@ -56,6 +57,7 @@ import {
   pdfItemsToText,
   isSectionLabel,
   isChordLine,
+  isChordToken,
   chordLineTokens,
   chordSegments,
   hasLyricText,
@@ -492,7 +494,39 @@ function HoverChord({ chord, onChordClick, className }: { chord: string; onChord
 }
 
 // ---------- Chord sheet renderer ----------
-function ChordSheet({ text, onChordClick, highlight }: { text: string; onChordClick: (c: string) => void; highlight?: number | null }) {
+// A lyric line with the word under the playing chord marked.
+function LineWords({ text, activeIndex }: { text: string; activeIndex: number }) {
+  if (activeIndex < 0) return <>{text || '\u00A0'}</>
+  const parts = text.split(/(\s+)/)
+  let word = -1
+  return (
+    <>
+      {parts.map((part, i) => {
+        if (!part || /^\s+$/.test(part)) return part
+        word++
+        return word === activeIndex ? (
+          <span key={i} className="word-active">
+            {part}
+          </span>
+        ) : (
+          part
+        )
+      })}
+    </>
+  )
+}
+
+function ChordSheet({
+  text,
+  onChordClick,
+  highlight,
+  highlightWord,
+}: {
+  text: string
+  onChordClick: (c: string) => void
+  highlight?: number | null
+  highlightWord?: { line: number; index: number } | null
+}) {
   // Render lines; detect chord lines vs lyric lines. `occurrence` counts the chords
   // in drawing order, the same order the play-along timeline uses, so the highlight
   // lands on exactly one chord and its word.
@@ -510,6 +544,10 @@ function ChordSheet({ text, onChordClick, highlight }: { text: string; onChordCl
   return (
     <div className="chord-sheet" ref={sheetRef}>
       {lines.map((line, idx) => {
+        // A bracketed non-chord is a section heading, never a chord button.
+        const bareLabel = line.trim().match(/^\[([^\]]+)\]$/)
+        if (bareLabel && !isChordToken(bareLabel[1]))
+          return <div key={idx} className="sheet-section">{bareLabel[1].trim()}</div>
         // ChordPro inline [Am]
         if (line.includes('[')) {
           const segments = chordSegments(line)
@@ -539,7 +577,10 @@ function ChordSheet({ text, onChordClick, highlight }: { text: string; onChordCl
           // With lyrics, every chord is drawn above the exact character it applies
           // to, so it never lands in the middle of a word.
           const before = occurrence
+          let wordsBefore = 0
           const items = segments.map((segment, i) => {
+            const wordStart = wordsBefore
+            wordsBefore += wordsOf(segment.text).length
             const chord = segment.chord
             if (chord && !segment.text.trim()) {
               const active = occurrence++ === highlight
@@ -556,6 +597,10 @@ function ChordSheet({ text, onChordClick, highlight }: { text: string; onChordCl
               )
             }
             const active = chord ? occurrence++ === highlight : false
+            const wordActive =
+              highlightWord != null &&
+              highlightWord.line === idx &&
+              highlightWord.index === wordStart
             return (
               <span key={i} className="seg">
                 {chord && (
@@ -565,7 +610,9 @@ function ChordSheet({ text, onChordClick, highlight }: { text: string; onChordCl
                     className={active ? 'seg-chord chord-active' : 'seg-chord'}
                   />
                 )}
-                <span className={active ? 'seg-text word-active' : 'seg-text'}>{segment.text}</span>
+                <span className="seg-text">
+                  <LineWords text={segment.text} activeIndex={wordActive ? 0 : -1} />
+                </span>
               </span>
             )
           })
@@ -601,7 +648,12 @@ function ChordSheet({ text, onChordClick, highlight }: { text: string; onChordCl
         if (isSectionLabel(line)) {
           return <div key={idx} className="sheet-section">{line.trim()}</div>
         }
-        return <div key={idx} className="lyric-line">{line || '\u00A0'}</div>
+        const wordHere = highlightWord != null && highlightWord.line === idx
+        return (
+          <div key={idx} className={wordHere ? 'lyric-line is-active-line' : 'lyric-line'}>
+            <LineWords text={line} activeIndex={wordHere ? highlightWord!.index : -1} />
+          </div>
+        )
       })}
     </div>
   )
@@ -628,6 +680,7 @@ function App() {
   const [progress, setProgress] = useState('')
   const [chordModal, setChordModal] = useState<string | null>(null)
   const [activeChord, setActiveChord] = useState<number | null>(null)
+  const [activeWord, setActiveWord] = useState<{ line: number; index: number } | null>(null)
   const [jazzQuery, setJazzQuery] = useState('')
   const [jazzCategory, setJazzCategory] = useState<JazzCategory | 'all'>('all')
   const [israeliQuery, setIsraeliQuery] = useState('')
@@ -720,7 +773,10 @@ function App() {
           }
         }),
       )
-      const picked = pickBestSheets(pages.filter(Boolean) as { url: string; title: string; text: string }[])
+      const picked = pickBestSheets(
+        pages.filter(Boolean) as { url: string; title: string; text: string }[],
+        searchQuery,
+      )
       if (!picked) {
         setError('Could not read the online versions of this song.')
         return
@@ -1178,7 +1234,12 @@ function App() {
             <label>Capo <input type="number" value={capo} onChange={(e) => setCapo(Number(e.target.value) || 0)} /></label>
             <label>Transpose <input type="number" value={transpose} onChange={(e) => setTranspose(Number(e.target.value) || 0)} /></label>
           </div>
-          <ChordSheet text={sheetBody} onChordClick={setChordModal} highlight={activeChord} />
+          <ChordSheet
+            text={sheetBody}
+            onChordClick={setChordModal}
+            highlight={activeChord}
+            highlightWord={activeWord}
+          />
           <section className="song-lyrics">
             <div className="lyrics-head">
               <h3>Lyrics</h3>
@@ -1237,7 +1298,10 @@ function App() {
             <PlayAlong
               song={currentSong}
               text={sheetBody}
-              onActiveChord={setActiveChord}
+              onActiveChord={(occurrence, word) => {
+                setActiveChord(occurrence)
+                setActiveWord(word ?? null)
+              }}
               ytConsent={ytConsent}
               onGrantConsent={() => {
                 setYtConsent(true)
@@ -2007,7 +2071,10 @@ function PlayAlong({
 }: {
   song: Song
   text: string
-  onActiveChord: (occurrence: number | null) => void
+  onActiveChord: (
+    occurrence: number | null,
+    word?: { line: number; index: number } | null,
+  ) => void
   ytConsent: boolean
   onGrantConsent: () => void
 }) {
@@ -2021,8 +2088,9 @@ function PlayAlong({
   const [offset, setOffset] = useState(0)
   const [ytReady, setYtReady] = useState(false)
   const volumeRef = useRef(volume)
-  const ytHostRef = useRef<HTMLDivElement | null>(null)
-  const playerRef = useRef<any>(null)
+  const ytFrameRef = useRef<HTMLIFrameElement | null>(null)
+  const [videoTime, setVideoTime] = useState(0)
+  const [playerState, setPlayerState] = useState(-1)
   const timerRef = useRef<number | null>(null)
   const audioCtxRef = useRef<AudioContext | null>(null)
 
@@ -2035,7 +2103,7 @@ function PlayAlong({
     setMode(song.youtubeId ? 'youtube' : 'piano')
     setElapsed(0)
     setPlaying(false)
-    onActiveChord(null)
+    onActiveChord(null, null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [song.id, song.youtubeId])
 
@@ -2055,7 +2123,7 @@ function PlayAlong({
     audioCtxRef.current = ctx
     const startAt = ctx.currentTime + 0.12
     let scheduled = 0
-    const style = bpm < 76 ? 'ballad' : bpm > 132 ? 'jazz' : 'pop'
+    const style = pianoStyleFor(bpm)
     timerRef.current = window.setInterval(() => {
       const nowMs = (ctx.currentTime - startAt) * 1000
       while (
@@ -2071,10 +2139,21 @@ function PlayAlong({
       }
       setElapsed(Math.max(0, nowMs))
       const active = activeOccurrence(timeline, nowMs)
-      onActiveChord(active >= 0 ? active : null)
+      reportActive(active)
       if (nowMs >= duration + 600) stop()
     }, 90)
     setPlaying(true)
+  }
+
+  // The timeline row drives both the chord highlight and the word under it.
+  function reportActive(index: number) {
+    const item = index >= 0 ? timeline[index] : null
+    onActiveChord(
+      item ? item.occurrence : null,
+      item && item.wordLine != null && item.wordIndex != null
+        ? { line: item.wordLine, index: item.wordIndex }
+        : null,
+    )
   }
 
   function stop() {
@@ -2087,25 +2166,29 @@ function PlayAlong({
     audioCtxRef.current = null
     // Pausing the play-along pauses the recording too, so the highlight and the
     // audio never drift apart while stopped.
-    try {
-      playerRef.current?.pauseVideo?.()
-    } catch {}
-    onActiveChord(null)
+    if (mode === 'youtube') ytCommand('pauseVideo')
+    onActiveChord(null, null)
   }
 
   function restart() {
     stop()
     setElapsed(0)
     if (mode === 'youtube') {
-      const player = playerRef.current
-      try {
-        player?.seekTo?.(0, true)
-        player?.playVideo?.()
-        setPlaying(true)
-      } catch {}
+      ytCommand('seekTo', [0, true])
+      ytCommand('playVideo')
+      setPlaying(true)
     } else {
       startPiano()
     }
+  }
+
+  // The embedded player is controlled over postMessage, so no third-party script is
+  // loaded and the page keeps its strict Content-Security-Policy.
+  function ytCommand(func: string, args: unknown[] = []) {
+    ytFrameRef.current?.contentWindow?.postMessage(
+      JSON.stringify({ event: 'command', func, args, id: 'gp' }),
+      '*',
+    )
   }
 
   // YouTube: the recording is played by the embedded player (the audio stays on
@@ -2113,56 +2196,48 @@ function PlayAlong({
   useEffect(() => {
     // Nothing is requested from YouTube until the listener agrees to it.
     if (mode !== 'youtube' || !song.youtubeId || !ytConsent) return
-    let cancelled = false
-    const create = () => {
-      const YT = (window as any).YT
-      if (!YT?.Player || cancelled || !ytHostRef.current) return
+    const onMessage = (event: MessageEvent) => {
+      if (!ytFrameRef.current || event.source !== ytFrameRef.current.contentWindow) return
+      let data: any
       try {
-        playerRef.current?.destroy?.()
-        playerRef.current = new YT.Player(ytHostRef.current, {
-          videoId: song.youtubeId,
-          playerVars: { rel: 0, modestbranding: 1, playsinline: 1, origin: location.origin },
-          events: {
-            onReady: () => {
-              if (!cancelled) setYtReady(true)
-            },
-            onStateChange: (event: { data: number }) => setPlaying(event.data === 1),
-          },
-        })
-      } catch {}
-    }
-    if ((window as any).YT?.Player) create()
-    else {
-      ;(window as any).onYouTubeIframeAPIReady = create
-      if (!document.getElementById('yt-iframe-api')) {
-        const script = document.createElement('script')
-        script.id = 'yt-iframe-api'
-        script.src = 'https://www.youtube.com/iframe_api'
-        document.head.appendChild(script)
+        data = JSON.parse(String(event.data))
+      } catch {
+        return
       }
+      if (data?.event !== 'infoDelivery' || !data.info) return
+      if (typeof data.info.currentTime === 'number') setVideoTime(data.info.currentTime)
+      if (typeof data.info.playerState === 'number') setPlayerState(data.info.playerState)
+      setYtReady(true)
     }
+    window.addEventListener('message', onMessage)
+    // The handshake has to be repeated until the player answers, and the clock is
+    // pulled rather than pushed so a paused video stops moving the highlight.
+    const tick = window.setInterval(() => {
+      ytFrameRef.current?.contentWindow?.postMessage(
+        JSON.stringify({ event: 'listening', id: 'gp', channel: 'widget' }),
+        '*',
+      )
+      ytCommand('getCurrentTime')
+    }, 400)
     return () => {
-      cancelled = true
-      try {
-        playerRef.current?.destroy?.()
-      } catch {}
-      playerRef.current = null
+      window.removeEventListener('message', onMessage)
+      window.clearInterval(tick)
       setYtReady(false)
+      setVideoTime(0)
     }
   }, [mode, song.youtubeId, ytConsent])
 
   useEffect(() => {
     if (mode !== 'youtube' || !ytReady) return
-    const id = window.setInterval(() => {
-      const player = playerRef.current
-      if (!player?.getCurrentTime) return
-      const videoMs = Math.max(0, (player.getCurrentTime() - offset) * 1000)
-      setElapsed(Math.min(videoMs, duration || videoMs))
-      const active = activeOccurrence(timeline, videoMs)
-      onActiveChord(active >= 0 ? active : null)
-    }, 200)
-    return () => window.clearInterval(id)
-  }, [mode, ytReady, offset, timeline, duration, onActiveChord])
+    const rawMs = (videoTime - offset) * 1000
+    // Until the video reaches the song's first chord, nothing is highlighted.
+    setElapsed(Math.max(0, Math.min(rawMs, duration || rawMs)))
+    reportActive(rawMs < 0 ? -1 : activeOccurrence(timeline, rawMs))
+  }, [mode, ytReady, videoTime, offset, timeline, duration])
+
+  useEffect(() => {
+    if (mode === 'youtube' && playerState >= 0) setPlaying(playerState === 1)
+  }, [playerState, mode])
 
   if (!timeline.length) {
     return (
@@ -2221,7 +2296,14 @@ function PlayAlong({
       {mode === 'youtube' && song.youtubeId && ytConsent && (
         <div className="yt-sync">
           <div className="yt-sync-frame">
-            <div key={song.youtubeId} ref={ytHostRef} />
+            <iframe
+              key={song.youtubeId}
+              ref={ytFrameRef}
+              src={`https://www.youtube-nocookie.com/embed/${song.youtubeId}?enablejsapi=1&rel=0&playsinline=1&origin=${encodeURIComponent(location.origin)}`}
+              title={`${song.title} — recording`}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+            />
           </div>
           <label className="offset-control">
             Song starts at
@@ -2243,10 +2325,8 @@ function PlayAlong({
           onClick={() => {
             if (playing) stop()
             else if (mode === 'youtube' && ytConsent) {
-              try {
-                playerRef.current?.playVideo?.()
-                setPlaying(true)
-              } catch {}
+              ytCommand('playVideo')
+              setPlaying(true)
             } else if (mode === 'piano') startPiano()
           }}
         >

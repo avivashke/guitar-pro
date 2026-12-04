@@ -165,7 +165,7 @@ function looksLikeMangledChord(word: string): boolean {
 }
 
 const SECTION =
-  /^(intro|verse|chorus|pre[- ]?chorus|bridge|outro|solo|interlude|instrumental|tag|hook|refrain|coda|riff|breakdown|couplet|strophe|refrain|part)\b[\s\S]{0,28}$/i
+  /^(intro|verse|chorus|pre[- ]?chorus|bridge|outro|solo|interlude|instrumental|tag|hook|refrain|coda|riff|breakdown|couplet|strophe|refrain|part)\s*\d*\b[\s\S]{0,28}$/i
 
 export function isSectionLabel(line: string): boolean {
   const trimmed = line.trim()
@@ -396,18 +396,23 @@ export function chordSegments(line: string): ChordSegment[] {
   const segments: ChordSegment[] = []
   let pending: string | undefined
 
+  // Brackets are not always chords: section labels are written `[Verse1]` too, and
+  // turning those into clickable chords poisons the sheet and the play-along timeline.
+  let pendingText = ''
   for (const part of parts) {
     const match = part.match(/^\[([^\]]+)\]$/)
     if (match) {
-      pending = normalizeChordSymbol(match[1])
+      if (isChordToken(match[1])) pending = normalizeChordSymbol(match[1])
+      else pendingText += match[1]
       continue
     }
-    const text = part.replace(/ {2,}/g, ' ')
+    const text = (pendingText + part).replace(/ {2,}/g, ' ')
+    pendingText = ''
     if (!text && pending === undefined) continue
     segments.push({ chord: pending, text })
     pending = undefined
   }
-  if (pending) segments.push({ chord: pending, text: '' })
+  if (pending !== undefined || pendingText) segments.push({ chord: pending, text: pendingText })
   return segments
 }
 

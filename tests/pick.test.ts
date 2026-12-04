@@ -37,6 +37,24 @@ test('the fullest candidate wins and every candidate is ranked', () => {
   expect(picked.ranked[0].score.total).toBeGreaterThanOrEqual(picked.ranked[1].score.total)
 })
 
+test('a query keeps a longer mashup from outranking the real song', () => {
+  const mashup = `${FULL_SHEET}\n\n[Bridge]\n[D]Hate to give the [F#]satisfaction asking how you are [G]doing now\n[Gm]How is the castle built off [D]people you pretend to [F#]care about\n[G]Just what you [Gm]wanted\n[D]Just what you [F#]wanted, [G]oh-oh [Gm]oh`
+  const candidates = [
+    { url: 'https://example.com/creep', title: 'Creep - Radiohead', text: FULL_SHEET },
+    {
+      url: 'https://example.com/mashup',
+      title: 'Olivia Rodrigo - Vampire - Radiohead - Creep - Misc Mashups',
+      text: mashup,
+    },
+  ]
+  // Without a query the longest sheet wins...
+  expect(pickBestSheets(candidates)!.best.url).toBe('https://example.com/mashup')
+  // ...but the searched song wins when the query names it.
+  expect(pickBestSheets(candidates, 'creep radiohead')!.best.url).toBe(
+    'https://example.com/creep',
+  )
+})
+
 test('nothing readable means no pick', () => {
   expect(pickBestSheets([])).toBeNull()
   expect(pickBestSheets([{ url: 'x', text: 'short' }])).toBeNull()

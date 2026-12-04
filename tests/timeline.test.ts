@@ -20,6 +20,22 @@ test('chord-only bars are timed too, in drawing order', () => {
   expect(timeline.map((t) => t.line)).toEqual([0, 0, 1, 1])
 })
 
+test('a chord row is linked to the words on the line below it', () => {
+  const timeline = buildTimeline(
+    'G\nWhen you were here before\nC  Cm\nCouldn\'t look you in the eye',
+    120,
+  )
+  expect(timeline[0]).toMatchObject({ chord: 'G', wordLine: 1, wordIndex: 0, word: 'When' })
+  expect(timeline[1]).toMatchObject({ chord: 'C', wordLine: 3, wordIndex: 0 })
+  expect(timeline[2]).toMatchObject({ chord: 'Cm', wordLine: 3, word: 'in' })
+})
+
+test('inline chords point at the word each one sits over', () => {
+  const timeline = buildTimeline('[G]When you were [B]here before', 120)
+  expect(timeline[0]).toMatchObject({ wordLine: 0, wordIndex: 0, word: 'When' })
+  expect(timeline[1]).toMatchObject({ wordLine: 0, wordIndex: 3, word: 'here' })
+})
+
 test('the active chord follows the clock and starts before the song', () => {
   const timeline = buildTimeline('[C]one [G]two [Am]three', 120)
   expect(activeOccurrence(timeline, -50)).toBe(-1)
@@ -27,4 +43,10 @@ test('the active chord follows the clock and starts before the song', () => {
   expect(activeOccurrence(timeline, 999)).toBe(0)
   expect(activeOccurrence(timeline, 1000)).toBe(1)
   expect(activeOccurrence(timeline, 99999)).toBe(2)
+})
+
+test('a bracketed section label adds no chord to the timeline', () => {
+  const timeline = buildTimeline('[Verse1]\nG\nWhen you were here before\n[Chorus]\nG  B', 120)
+  expect(timeline.map((t) => t.chord)).toEqual(['G', 'G', 'B'])
+  expect(timeline[0].wordLine).toBe(2)
 })
