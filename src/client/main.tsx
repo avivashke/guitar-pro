@@ -690,6 +690,8 @@ function App() {
   const [playerPlaying, setPlayerPlaying] = useState(false)
   const [playerTime, setPlayerTime] = useState(0)
   const playerRef = useRef<HTMLAudioElement | null>(null)
+  const [lyricsStatus, setLyricsStatus] = useState<'idle' | 'searching' | 'missing'>('idle')
+  const lyricsTriedRef = useRef(new Set<string>())
 
   const [uploadRightsAck, setUploadRightsAck] = useState(false)
   const [legalTab, setLegalTab] = useState<LegalTab | null>(null)
@@ -721,6 +723,16 @@ function App() {
     })()
     return () => { live = false }
   }, [])
+
+  // Any song that opens without words is looked up once, on its own.
+  useEffect(() => {
+    if (view !== 'song' || !currentSong) return
+    if (currentSong.lyrics?.length) {
+      setLyricsStatus('idle')
+      return
+    }
+    void attachLyrics(currentSong)
+  }, [view, currentSong?.id, currentSong?.title, currentSong?.artist, currentSong?.lyrics?.length])
 
   const enabled = Boolean(loaded && session?.user && session.database)
 
@@ -816,9 +828,7 @@ function App() {
         createdAt: Date.now(),
         updatedAt: Date.now(),
       }
-      // Attach the words whenever they can be found online.
-      const lyrics = await loadLyrics(meta.title || titleGuess, meta.artist)
-      if (lyrics) song.lyrics = [lyrics]
+      // The song view looks the words up on its own as soon as it opens.
       setCurrentSong(song)
       setTranspose(0)
       setView('song')
@@ -892,15 +902,29 @@ function App() {
     void doSearch(query)
   }
 
-  // A song saved before lyrics support, or imported from a document that only
-  // carried chords, still gets its words when it is opened: look them up once and
-  // persist them so the next open (or reload) shows them without another lookup.
-  async function attachMissingLyrics(song: Song) {
+  // Words arrive without a click. Whatever puts a song on the screen — a search
+  // result, an upload, the library, a OneNote export — the song view asks for the
+  // lyrics once and keeps them, so opening the document is the whole interaction.
+  function lyricsKeyFor(song: Song): string {
+    return `${song.id}::${song.title.toLowerCase()}::${(song.artist ?? '').toLowerCase()}`
+  }
+
+  async function attachLyrics(song: Song, force = false) {
+    const key = lyricsKeyFor(song)
+    if (!force && lyricsTriedRef.current.has(key)) return
+    lyricsTriedRef.current.add(key)
+    setLyricsStatus('searching')
     const lyrics = await loadLyrics(song.title, song.artist)
-    if (!lyrics) return
+    if (!lyrics) {
+      // Not found is not final: the next time the song opens, it asks again.
+      lyricsTriedRef.current.delete(key)
+      setLyricsStatus('missing')
+      return
+    }
+    setLyricsStatus('idle')
     const withWords = { ...song, lyrics: [lyrics], updatedAt: Date.now() }
     setCurrentSong((cur) =>
-      cur && cur.id === song.id && !cur.lyrics?.length ? withWords : cur,
+      cur && cur.id === song.id && !cur.lyrics?.length ? { ...cur, lyrics: [lyrics] } : cur,
     )
     if (song.id.startsWith('tmp-')) return
     setSongs((prev) => prev.map((s) => (s.id === song.id ? withWords : s)))
@@ -911,6 +935,9 @@ function App() {
         body: JSON.stringify({ lyrics: [lyrics] }),
       })
       setSongs((prev) => prev.map((s) => (s.id === r.song.id ? r.song : s)))
+      setCurrentSong((cur) =>
+        cur && cur.id === r.song.id && !cur.lyrics?.length ? { ...cur, lyrics: [lyrics] } : cur,
+      )
     } catch {
       // The words still show in this session; saving manually retries the write.
     }
@@ -921,7 +948,6 @@ function App() {
     setTranspose(0)
     setCapo(s.capo || 0)
     setView('song')
-    if (!s.lyrics?.length) void attachMissingLyrics(s)
   }
 
   async function deleteSong(id: string) {
@@ -1049,9 +1075,7 @@ function App() {
       createdAt: Date.now(),
       updatedAt: Date.now(),
     }
-    // Attach the words whenever they can be found online.
-    const lyrics = await loadLyrics(meta.title || titleGuess, meta.artist)
-    if (lyrics) song.lyrics = [lyrics]
+    // The song view looks the words up on its own as soon as it opens.
     setCurrentSong(song)
     setTranspose(0)
     setView('song')
@@ -1239,18 +1263,16 @@ function App() {
               <h3>Lyrics</h3>
               <button
                 className="quiet"
-                disabled={busy}
-                onClick={async () => {
-                  if (!currentSong) return
-                  setBusy(true)
-                  setError('')
-                  const lyrics = await loadLyrics(currentSong.title, currentSong.artist)
-                  setBusy(false)
-                  if (lyrics) setCurrentSong({ ...currentSong, lyrics: [lyrics] })
-                  else setError('No lyrics found online for this song.')
+                disabled={lyricsStatus === 'searching'}
+                onClick={() => {
+                  if (currentSong) void attachLyrics(currentSong, true)
                 }}
               >
-                {currentSong.lyrics?.length ? 'Refresh lyrics from internet' : 'Fetch lyrics from internet'}
+                {lyricsStatus === 'searching'
+                  ? 'Looking up lyrics…'
+                  : currentSong.lyrics?.length
+                    ? 'Refresh lyrics from internet'
+                    : 'Look up lyrics again'}
               </button>
             </div>
             {chordedLyrics && (
@@ -1273,7 +1295,11 @@ function App() {
                 ))
               )
             ) : (
-              <p className="muted">No lyrics attached yet — use the button to look them up.</p>
+              <p className="muted" role="status">
+                {lyricsStatus === 'searching'
+                  ? 'Looking for the words online — they appear here automatically as soon as a source has them.'
+                  : 'No words were found online for this song. They are looked up again automatically the next time it opens.'}
+              </p>
             )}
           </section>
           <div className="player-section">

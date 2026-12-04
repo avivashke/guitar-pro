@@ -43,37 +43,145 @@ function decodeEntities(input: string): string {
     .replace(/&([a-z]+);/gi, (m, name: string) => ENTITIES[name.toLowerCase()] ?? m)
 }
 
-// Words attached to a chord sheet. lyrics.ovh is free and needs no key; when only
-// a title is known its suggest endpoint supplies the artist.
-async function findLyrics(
+// Words attached to a chord sheet. Two keyless sources are tried: lyrics.ovh first,
+// then LRCLIB (crowd-sourced, no key, plain or time-stamped words) which knows many
+// songs the first one misses. A song is looked up automatically, so the sheet opens
+// with its words instead of waiting for a click.
+type LyricsHit = {
+  lyrics: { lang: string; text: string }
+  artist: string
+  source: 'lyrics.ovh' | 'lrclib.net'
+}
+
+function tidyLyrics(raw: string): string {
+  return raw
+    .replace(/\r\n?/g, '\n')
+    .replace(/^Paroles de la chanson.*?\n/i, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+// A synced lyric file stamps every line; the sheet only shows the words.
+function stripTimestamps(raw: string): string {
+  return tidyLyrics(raw.replace(/\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\]/g, ''))
+}
+
+function lyricsLang(text: string): string {
+  return /[\u0590-\u05FF]/.test(text) ? 'he' : 'en'
+}
+
+async function lyricsFromOvh(artist: string, title: string): Promise<string | null> {
+  if (!artist || !title) return null
+  try {
+    const res = await fetch(
+      `https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`,
+      { headers: { Accept: 'application/json' } },
+    )
+    if (!res.ok) return null
+    const data = (await res.json().catch(() => null)) as { lyrics?: string } | null
+    const text = data?.lyrics ? tidyLyrics(data.lyrics) : ''
+    return text.length > 20 ? text : null
+  } catch {
+    return null
+  }
+}
+
+type LrclibRecord = {
+  trackName?: string
+  artistName?: string
+  instrumental?: boolean
+  plainLyrics?: string | null
+  syncedLyrics?: string | null
+}
+
+// Titles arrive decorated ("Wonderwall (Live at Knebworth, 1996)", "Song - Remastered");
+// comparing the bare title keeps a live cut usable and a different song out.
+function bareTitle(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+    .replace(/\s+-\s+.*$/, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+async function lyricsFromLrclib(
   title: string,
   artist = '',
-): Promise<{ lyrics: { lang: string; text: string }; artist: string } | null> {
-  const clean = (raw: string) =>
-    raw
-      .replace(/\r\n?/g, '\n')
-      .replace(/^Paroles de la chanson.*?\n/i, '')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim()
+): Promise<{ text: string; artist: string } | null> {
+  const usable = (row: LrclibRecord): string => {
+    if (row.instrumental) return ''
+    const text = row.plainLyrics
+      ? tidyLyrics(row.plainLyrics)
+      : row.syncedLyrics
+        ? stripTimestamps(row.syncedLyrics)
+        : ''
+    return text.length > 20 ? text : ''
+  }
 
-  const lookup = async (a: string, t: string): Promise<string | null> => {
-    if (!a || !t) return null
+  const lookup = async (params: URLSearchParams, matchArtist = true) => {
     try {
-      const res = await fetch(
-        `https://api.lyrics.ovh/v1/${encodeURIComponent(a)}/${encodeURIComponent(t)}`,
-        { headers: { Accept: 'application/json' } },
-      )
+      const res = await fetch(`https://lrclib.net/api/search?${params.toString()}`, {
+        headers: {
+          Accept: 'application/json',
+          // LRCLIB asks clients to identify themselves.
+          'User-Agent': 'guitar-pro/1.0 (chord-sheet learner)',
+        },
+      })
       if (!res.ok) return null
-      const data = (await res.json().catch(() => null)) as { lyrics?: string } | null
-      const text = data?.lyrics ? clean(data.lyrics) : ''
-      return text.length > 20 ? text : null
+      const rows = (await res.json().catch(() => null)) as LrclibRecord[] | null
+      const wantedArtist = artist.trim().toLowerCase()
+      const askedTitle = bareTitle(title)
+      for (const row of (rows ?? []).slice(0, 10)) {
+        const text = usable(row)
+        if (!text) continue
+        // A search returns every song that shares the words: only a record whose
+        // title really is this song is trusted, however the query was made.
+        if (!askedTitle || bareTitle(row.trackName ?? '') !== askedTitle) continue
+        const gotArtist = (row.artistName ?? '').trim().toLowerCase()
+        if (
+          matchArtist &&
+          wantedArtist &&
+          gotArtist &&
+          !gotArtist.includes(wantedArtist) &&
+          !wantedArtist.includes(gotArtist)
+        )
+          continue
+        return { text, artist: row.artistName?.trim() || artist }
+      }
+      return null
     } catch {
       return null
     }
   }
 
-  const found = await lookup(artist, title)
-  if (found) return { lyrics: { lang: 'en', text: found }, artist }
+  const exact = new URLSearchParams({ track_name: title })
+  if (artist) exact.set('artist_name', artist)
+  const found = await lookup(exact)
+  if (found) return found
+  const loose = await lookup(new URLSearchParams({ q: `${title} ${artist}`.trim() }))
+  if (loose) return loose
+  // The artist on a chord sheet or a notebook export is often a notebook or page
+  // name, not the performer: fall back to the title, which the record must match.
+  return artist ? lookup(new URLSearchParams({ q: title }), false) : null
+}
+
+async function findLyrics(title: string, artist = ''): Promise<LyricsHit | null> {
+  const fromOvh = await lyricsFromOvh(artist, title)
+  if (fromOvh)
+    return { lyrics: { lang: lyricsLang(fromOvh), text: fromOvh }, artist, source: 'lyrics.ovh' }
+
+  const fromLrclib = await lyricsFromLrclib(title, artist)
+  if (fromLrclib)
+    return {
+      lyrics: { lang: lyricsLang(fromLrclib.text), text: fromLrclib.text },
+      artist: fromLrclib.artist || artist,
+      source: 'lrclib.net',
+    }
+
+  // Only a title is known: lyrics.ovh's suggest endpoint supplies the artist, and
+  // each suggestion is tried against both sources.
   try {
     const res = await fetch(
       `https://api.lyrics.ovh/suggest/${encodeURIComponent(`${title} ${artist}`.trim())}`,
@@ -86,8 +194,16 @@ async function findLyrics(
       const hitTitle = hit.title?.trim()
       const hitArtist = hit.artist?.name?.trim()
       if (!hitTitle || !hitArtist) continue
-      const text = await lookup(hitArtist, hitTitle)
-      if (text) return { lyrics: { lang: 'en', text }, artist: hitArtist }
+      const text = await lyricsFromOvh(hitArtist, hitTitle)
+      if (text)
+        return { lyrics: { lang: lyricsLang(text), text }, artist: hitArtist, source: 'lyrics.ovh' }
+      const lr = await lyricsFromLrclib(hitTitle, hitArtist)
+      if (lr)
+        return {
+          lyrics: { lang: lyricsLang(lr.text), text: lr.text },
+          artist: lr.artist || hitArtist,
+          source: 'lrclib.net',
+        }
     }
   } catch {
     // no lyrics found
@@ -438,7 +554,7 @@ export function createApp(
     const found = await findLyrics(title, artist)
     return c.json(
       found
-        ? { lyrics: found.lyrics, artist: found.artist, title, source: 'lyrics.ovh' }
+        ? { lyrics: found.lyrics, artist: found.artist, title, source: found.source }
         : { lyrics: null },
     )
   })
