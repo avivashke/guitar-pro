@@ -17,6 +17,7 @@ import {
   isChordLine,
   isChordToken,
   isSectionLabel,
+  isTabMeta,
 } from './import'
 
 export type TimelineChord = {
@@ -41,7 +42,7 @@ function nextLyricLine(lines: string[], from: number): number | null {
   for (let i = from; i < lines.length; i++) {
     const line = lines[i]
     if (!line.trim()) continue
-    if (isSectionLabel(line)) continue
+    if (isSectionLabel(line) || isTabMeta(line)) continue
     const bareLabel = line.trim().match(/^\[([^\]]+)\]$/)
     if (bareLabel && !isChordToken(bareLabel[1])) continue
     if (line.includes('[') ? !hasLyricText(chordSegments(line)) : isChordLine(line)) continue
@@ -77,7 +78,12 @@ export function buildTimeline(text: string, bpm = 120, beatsPerChord = 2): Timel
     })
   }
 
+  // Everything after an "Alternates:" heading is another fingering of the same
+  // progression, printed for reference — it is never sung, so it gets no clock.
+  const ALTERNATES = /^\*+\s*alternates\b/i
+  const stopAt = lines.findIndex((line) => ALTERNATES.test(line.trim()))
   lines.forEach((line, lineIndex) => {
+    if (stopAt >= 0 && lineIndex >= stopAt) return
     if (!line.trim() || isSectionLabel(line)) return
     const bareLabel = line.trim().match(/^\[([^\]]+)\]$/)
     if (bareLabel && !isChordToken(bareLabel[1])) return

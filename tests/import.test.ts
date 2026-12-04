@@ -39,7 +39,10 @@ test('page noise, CRLF and non-breaking spaces are removed', () => {
 
 test('section labels survive and are not swallowed by a chord line', () => {
   expect(isSectionLabel('Verse 2')).toBe(true)
-  expect(isSectionLabel('B')).toBe(true)
+  // A bare letter is a chord on a chord sheet, not a section; only annotated ones are headings.
+  expect(isSectionLabel('B')).toBe(false)
+  expect(isSectionLabel('B (chorus)')).toBe(true)
+  expect(isSectionLabel('B2')).toBe(true)
   expect(isSectionLabel('Mama take this')).toBe(false)
   const raw = 'Am\nVerse 1\nC\nMama'
   expect(normalizeChordSheet(raw)).toBe('Am\nVerse 1\n[C]Mama')

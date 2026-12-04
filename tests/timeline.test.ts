@@ -50,3 +50,39 @@ test('a bracketed section label adds no chord to the timeline', () => {
   expect(timeline.map((t) => t.chord)).toEqual(['G', 'G', 'B'])
   expect(timeline[0].wordLine).toBe(2)
 })
+
+test('tab metadata (Capo lines, Set numbers, notes, source URLs) is never a lyric line', () => {
+  const sheet = [
+    'G',
+    'When you were here before',
+    'B',
+    "couldn't look you in the eye",
+    'Capo II',
+    'C  G',
+    'I wish I was special',
+  ].join('\n')
+  const timeline = buildTimeline(sheet, 120)
+  expect(timeline.map((t) => t.chord)).toEqual(['G', 'B', 'C', 'G'])
+  // The row after "Capo II" sings over the lyric below it, not over the capo note.
+  expect(timeline[2]).toMatchObject({ wordLine: 6, word: 'I' })
+  expect(timeline.every((t) => !/^capo$/i.test(t.word) && t.word !== 'Set8')).toBe(true)
+  // A playing instruction in the body of the tab is not a lyric either.
+  const instructed = buildTimeline(
+    ['G', 'When you were here before', 'Capo 7 or transpose -5 for original key.', 'C', 'I wish I was special'].join('\n'),
+    120,
+  )
+  expect(instructed[1]).toMatchObject({ wordLine: 4, word: 'I' })
+})
+
+test('an "Alternates" block is reference fingering, not part of the song', () => {
+  const sheet = ['G', 'When you were here before', 'B', "couldn't look you in the eye", '** Alternates:', 'Capo II', 'G  F', 'G  D'].join('\n')
+  const timeline = buildTimeline(sheet, 120)
+  expect(timeline.map((t) => t.chord)).toEqual(['G', 'B'])
+  expect(totalDuration(timeline)).toBe(2000)
+})
+
+test('a row holding a single A-D chord is a chord, not a section heading', () => {
+  const timeline = buildTimeline(['C', 'When you were here', 'D', 'I wish I was special'].join('\n'), 120)
+  expect(timeline.map((t) => t.chord)).toEqual(['C', 'D'])
+  expect(timeline[1]).toMatchObject({ wordLine: 3, word: 'I' })
+})

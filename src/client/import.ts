@@ -170,7 +170,23 @@ const SECTION =
 export function isSectionLabel(line: string): boolean {
   const trimmed = line.trim()
   if (!trimmed || trimmed.length > 34 || trimmed.includes('[')) return false
-  return SECTION.test(trimmed) || /^[A-D]\d?(\s*\([^)]{0,24}\))?$/.test(trimmed)
+  // A bare "A"–"D" is a chord, not a section: a line holding one chord must keep
+  // its button and its place in the play-along. Only annotated letters are headings.
+  return SECTION.test(trimmed) || /^[A-D](\d|\s*\([^)]{0,24}\))\s*(\([^)]{0,24}\))?$/.test(trimmed)
+}
+
+// Tab metadata ("Capo II", "Set8", "Alternates:", a source URL) is printed in the
+// sheet but never sung, so a chord must not be pinned to it as if it were a lyric.
+export function isTabMeta(line: string): boolean {
+  const trimmed = line.trim()
+  if (!trimmed) return false
+  if (trimmed.startsWith('*')) return true
+  if (/^capo\s*:?\s*([ivxlc]+|\d+)?$/i.test(trimmed)) return true
+  // "Capo 7 or transpose -5 for original key" — a playing instruction, not a lyric.
+  if (/^capo\b[^.]{0,40}\b(transpose|original key|capo)\b/i.test(trimmed)) return true
+  if (/^set\s*\d+$/i.test(trimmed)) return true
+  if (/^https?:\/\//i.test(trimmed)) return true
+  return false
 }
 
 // ---------- Text clean-up ----------
