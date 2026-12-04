@@ -12,7 +12,10 @@ function safeParseLyrics(raw: string): LyricVersion[] | undefined {
   }
 }
 
-const schema = [
+// Tables first, indexes after the column reconciliation below: an index over a
+// column an older database does not have yet fails the whole batch, which is how a
+// local D1 created before `folder_id` broke every request.
+const tables = [
   `CREATE TABLE IF NOT EXISTS folders (
     id TEXT PRIMARY KEY,
     owner_sub TEXT NOT NULL,
@@ -48,35 +51,75 @@ const schema = [
     scope TEXT,
     updated_at INTEGER NOT NULL
   )`,
+]
+
+const indexes = [
   `CREATE INDEX IF NOT EXISTS songs_owner_created ON songs(owner_sub, created_at DESC, id DESC)`,
   `CREATE INDEX IF NOT EXISTS songs_folder_id ON songs(folder_id)`,
   `CREATE INDEX IF NOT EXISTS folders_owner_sub ON folders(owner_sub)`,
   `CREATE INDEX IF NOT EXISTS folders_parent_id ON folders(parent_id)`,
 ]
 
+/** Columns declared by one of the CREATE TABLE statements above. */
+function declaredColumns(ddl: string): { name: string; definition: string }[] {
+  const open = ddl.indexOf('(')
+  const close = ddl.lastIndexOf(')')
+  if (open === -1 || close <= open) return []
+  return ddl
+    .slice(open + 1, close)
+    .split(',')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .flatMap((line) => {
+      const match = line.match(/^([A-Za-z_][\w]*)\s+(.+)$/)
+      return match ? [{ name: match[1], definition: match[2].trim() }] : []
+    })
+}
+
+async function existingColumns(db: D1Database, table: string): Promise<Set<string> | null> {
+  const row = await db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?")
+    .bind(table)
+    .first<{ sql: string | null }>()
+  if (!row?.sql) return null
+  return new Set(declaredColumns(row.sql).map((column) => column.name))
+}
+
+/**
+ * Bring an existing database up to the schema in this file. `CREATE TABLE IF NOT
+ * EXISTS` never adds a column to a table that already exists, so a database created
+ * by an older version of the Worker keeps its old columns until we add them here.
+ * Runs on every isolate start, which is what makes `bun run dev` against a stale
+ * `.wrangler/state` (or a production database from before a column existed) work.
+ */
+async function addMissingColumns(db: D1Database): Promise<void> {
+  for (const ddl of tables) {
+    const table = ddl.match(/CREATE TABLE IF NOT EXISTS (\w+)/)?.[1]
+    if (!table) continue
+    const existing = await existingColumns(db, table)
+    if (!existing) continue
+    for (const column of declaredColumns(ddl)) {
+      if (existing.has(column.name)) continue
+      // SQLite cannot add a PRIMARY KEY or a NOT NULL column without a default; the
+      // columns that appeared after the first release are all nullable, so skip the rest.
+      if (/PRIMARY KEY|NOT NULL/i.test(column.definition)) continue
+      await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column.name} ${column.definition}`).run()
+    }
+  }
+}
+
 const ready = new WeakMap<D1Database, Promise<void>>()
 export function ensureSchema(db: D1Database): Promise<void> {
   let pending = ready.get(db)
   if (!pending) {
-    pending = db
-      .batch(schema.map((sql) => db.prepare(sql)))
-      .then(async () => {
-        // Apply schema migrations for existing databases
-        try {
-          await db.prepare('ALTER TABLE songs ADD COLUMN folder_id TEXT').run()
-        } catch (e) {
-          // Column may already exist - ignore
-        }
-        try {
-          await db.prepare('ALTER TABLE songs ADD COLUMN lyrics TEXT').run()
-        } catch (e) {
-          // Column may already exist - ignore
-        }
-      })
-      .catch((error) => {
-        ready.delete(db)
-        throw error
-      })
+    pending = (async () => {
+      await db.batch(tables.map((sql) => db.prepare(sql)))
+      await addMissingColumns(db)
+      await db.batch(indexes.map((sql) => db.prepare(sql)))
+    })().catch((error) => {
+      ready.delete(db)
+      throw error
+    })
     ready.set(db, pending)
   }
   return pending
