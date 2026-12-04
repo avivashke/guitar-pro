@@ -41,14 +41,18 @@ export function parseUgResults(html: string): SearchResult[] {
       votes,
     })
   })
-  const best = new Map<string, SearchResult & { score: number }>()
+  // Keep the three strongest versions of each song: the app compares them and opens
+  // the fullest, so one entry per title would leave it nothing to compare.
+  const perSong = new Map<string, (SearchResult & { score: number })[]>()
   for (const item of ranked) {
     const key = item.title.toLowerCase()
     const score = item.rating * 12 + Math.log10(item.votes + 1) * 8
-    const existing = best.get(key)
-    if (!existing || score > existing.score) best.set(key, { ...item, score })
+    const list = perSong.get(key) ?? []
+    list.push({ ...item, score })
+    perSong.set(key, list)
   }
-  return [...best.values()]
+  return [...perSong.values()]
+    .flatMap((list) => list.sort((a, b) => b.score - a.score).slice(0, 3))
     .sort((a, b) => b.score - a.score)
     .slice(0, 20)
     .map(({ score: _score, ...rest }) => rest)

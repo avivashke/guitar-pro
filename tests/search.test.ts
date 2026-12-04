@@ -47,19 +47,20 @@ test('only chord sheets are returned', () => {
   expect(results.some((r) => r.url.includes('tabs-3'))).toBe(false)
 })
 
-test('the best rated version of a song is kept', () => {
+test('the best versions of a song come first', () => {
   const results = parseUgResults(HTML)
   const letItBe = results.filter((r) => r.title === 'Let It Be - The Beatles')
-  expect(letItBe).toHaveLength(1)
+  expect(letItBe).toHaveLength(2)
   expect(letItBe[0].url).toContain('1890073')
   expect(letItBe[0].votes).toBe(14297)
 })
 
 test('the list is ranked by rating and votes', () => {
   const results = parseUgResults(HTML)
-  expect(results).toHaveLength(2)
+  expect(results).toHaveLength(3)
   expect(results[0].title).toBe('Let It Be - The Beatles')
   expect(results[0].snippet).toContain('★4.8')
+  expect(results[1].title).toBe('Imagine - John Lennon')
 })
 
 test('a page without results returns nothing', () => {

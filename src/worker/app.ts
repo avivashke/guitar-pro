@@ -98,10 +98,17 @@ async function findLyrics(
 const GUEST_COOKIE = 'gp_guest'
 const GUEST_ID = /^[0-9a-f-]{36}$/i
 const MAX_FETCH_BYTES = 2 * 1024 * 1024
-const EPHEMERAL_GUEST_SECRET = crypto.getRandomValues(new Uint8Array(32)).reduce(
-  (acc, b) => acc + b.toString(16).padStart(2, '0'),
-  '',
-)
+// Workers forbid randomness in the global scope, so the fallback secret is generated
+// on first use inside a request and then kept for the isolate's lifetime.
+let ephemeralGuestSecret: string | null = null
+function guestSecretFallback(): string {
+  if (!ephemeralGuestSecret) {
+    ephemeralGuestSecret = Array.from(crypto.getRandomValues(new Uint8Array(32)))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('')
+  }
+  return ephemeralGuestSecret
+}
 
 const ALLOWED_FETCH_HOSTS = new Set([
   'tabs.ultimate-guitar.com',
@@ -204,7 +211,7 @@ export function createApp(
   { guestMode = authenticate === currentUser }: { guestMode?: boolean } = {},
 ) {
   const guest = async (c: Context<AppContext>): Promise<FreebuffUser> => {
-    const secret = c.env.GUEST_COOKIE_SECRET || EPHEMERAL_GUEST_SECRET
+    const secret = c.env.GUEST_COOKIE_SECRET || guestSecretFallback()
     const existing = await verifyGuestValue(getCookie(c, GUEST_COOKIE), secret)
     if (existing)
       return { sub: `guest:${existing}`, name: 'Guest' }
