@@ -79,6 +79,22 @@ cp .env.example .env             # optional — runs in guest mode out of the bo
 bun run dev                      # Vite + local Cloudflare Worker & D1
 ```
 
+Any machine can run it: the project has no absolute paths and every script is Node/Bun
+(`.mjs`/`.ts`), so a Windows laptop works the same way as a Mac. On a fresh computer
+install [Git](https://git-scm.com/downloads) and [Bun](https://bun.sh), then:
+
+```bash
+git clone https://github.com/avivashke/guitar-pro.git
+# or, with an SSH key on that machine: git clone git@github.com:avivashke/guitar-pro.git
+cd guitar-pro
+bun install
+bun run dev
+```
+
+In PowerShell/cmd use `copy .env.example .env` instead of `cp`. The local D1 database
+lives in `.wrangler/state` (git-ignored), so a new checkout starts with an empty local
+library; importing the same files again rebuilds it, and the deployed site is shared.
+
 ### Quality Checks & Tests
 
 ```bash
