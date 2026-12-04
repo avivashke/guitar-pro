@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node scripts/patch-pdf-worker.mjs && vite --host 127.0.0.1",
-    "build": "node scripts/patch-pdf-worker.mjs && vite build && node scripts/postbuild.mjs",
-    "postinstall": "node scripts/patch-pdf-worker.mjs",
+    "dev": "bun scripts/patch-pdf-worker.mjs && vite --host 127.0.0.1",
+    "build": "bun scripts/patch-pdf-worker.mjs && vite build && bun scripts/postbuild.mjs",
+    "postinstall": "bun scripts/patch-pdf-worker.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p tests/tsconfig.ui.json",
     "test": "bun test",
     "db:create": "wrangler d1 create guitar-pro",
