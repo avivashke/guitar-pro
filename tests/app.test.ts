@@ -431,3 +431,39 @@ test('OneNote import pages through Graph, keeps only song pages and never duplic
     graph.restore()
   }
 })
+test('OneNote export files import without a token and re-import updates in place', async () => {
+  const user = 'onenote-export-user'
+  const page = {
+    title: 'Wonderwall',
+    notebook: 'גיטרה שלי',
+    sourceKey: 'גיטרה שלי::wonderwall',
+    body: '[Em7]Today is [G]gonna be the day',
+  }
+
+  const first = await call('/api/onenote/export', user, 'POST', { pages: [page] })
+  expect(first.status).toBe(200)
+  expect((await first.json()) as unknown).toMatchObject({ imported: 1, updated: 0 })
+
+  // Same page again: it is refreshed, not duplicated.
+  const second = await call('/api/onenote/export', user, 'POST', {
+    pages: [{ ...page, body: '[Em7]Today is [G]gonna be the day (live take)' }],
+  })
+  expect(second.status).toBe(200)
+  expect((await second.json()) as unknown).toMatchObject({ imported: 0, updated: 1 })
+
+  const listed = (await (await call('/api/songs', user)).json()) as {
+    songs: { title: string; artist?: string; body: string }[]
+  }
+  expect(listed.songs).toHaveLength(1)
+  expect(listed.songs[0].artist).toBe('גיטרה שלי')
+  expect(listed.songs[0].body).toContain('(live take)')
+
+  // Another account gets its own song rather than writing into this one.
+  const other = await call('/api/onenote/export', 'someone-else', 'POST', { pages: [page] })
+  expect(((await other.json()) as { imported: number }).imported).toBe(1)
+
+  expect((await call('/api/onenote/export', user, 'POST', { pages: [] })).status).toBe(400)
+  expect(
+    (await call('/api/onenote/export', undefined, 'POST', { pages: [page] })).status,
+  ).toBe(401)
+})

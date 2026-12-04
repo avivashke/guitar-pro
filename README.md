@@ -22,6 +22,10 @@ An interactive full-stack guitar learning web app deployed on **Cloudflare Worke
   - Processes scanned PDFs and chord-sheet images (`PNG`, `JPG`, `WEBP`) client-side: deskews, upscales, greyscales, contrast-stretches, binarizes, and runs `tesseract.js` (loaded lazily on demand) before feeding directly into the same chord normalizer and OCR repair pipeline.
 - **Built-In Jazz Repertoire (`src/client/jazz.ts`)**
   - Ships with 43 curated lead-sheet charts (17 Bossa Nova / Samba classics, 17 Great American Songbook standards, and 9 Bebop / Blues heads) ready for transposition, capo calculation, voicing inspection, and play-along practice.
+- **OneNote Import Without Microsoft Sign-In (`src/shared/onenote-export.ts`)**
+  - Reads OneNote's own **File → Export** output (HTML or PDF) straight from disk: no token, no Azure app, no signed-in browser, so personal Microsoft accounts work.
+  - Rebuilds the page structurally — block elements are lines, `br` breaks, leading spaces survive so chords stay above their syllable, tables and links are kept as text — then runs the normal chord pipeline (`F#m7`, `Bb`, `C/G`, `N.C.`). Bunched chord rows typed without padding are spread over the words instead of piling up at the start.
+  - One song per page, keyed by notebook + page title: re-importing updates the existing song. A `.one` file is refused with export instructions. See [docs/onenote-export.md](docs/onenote-export.md).
 - **Edge Persistence & Guest/Authenticated Libraries**
   - Backed by **Cloudflare D1** (`DB` binding) with parameterized queries and idempotent SQL migrations (`migrations/`).
   - Supports per-browser guest libraries via `HttpOnly` session cookies (`gp_guest`) as well as optional OAuth sign-in.
@@ -44,11 +48,12 @@ An interactive full-stack guitar learning web app deployed on **Cloudflare Worke
 
 ```text
 ├── migrations/                  # Cloudflare D1 SQL schema migrations
-├── scripts/                     # Build & pdf.js worker patch scripts
+├── scripts/                     # Build & pdf.js worker patch scripts, onenote-import.ts CLI
 ├── src/
 │   ├── client/
 │   │   ├── main.tsx             # React UI & interactive chord sheet views
 │   │   ├── import.ts            # PDF/DOCX/ChordPro geometry & normalization parser
+│   │   ├── onenote-import.ts    # OneNote export pages → songs (shared by UI & CLI)
 │   │   ├── ocr.ts               # Canvas preprocessing & lazy Tesseract.js OCR
 │   │   └── jazz.ts              # 43 built-in jazz & bossa nova lead sheets
 │   ├── worker/
@@ -56,7 +61,9 @@ An interactive full-stack guitar learning web app deployed on **Cloudflare Worke
 │   │   ├── app.ts               # Hono API routes & authorization
 │   │   ├── auth.ts              # Session & guest cookie handling
 │   │   └── db.ts                # D1 query layer & row mappers
-│   └── shared/types.ts          # Shared client/worker TypeScript contracts
+│   ├── shared/
+│   │   ├── onenote-export.ts    # DOM-free OneNote HTML export parser & .one detection
+│   │   └── types.ts             # Shared client/worker TypeScript contracts
 ├── tests/                       # Integration tests against local Miniflare D1
 ├── docs/deploy.md               # Step-by-step Cloudflare deployment guide
 └── wrangler.deploy.jsonc        # Production Cloudflare Workers + D1 config

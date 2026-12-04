@@ -70,6 +70,8 @@ import {
   mergePages,
   FILE_ACCEPT,
 } from './import'
+import { songsFromOneNoteHtml, songsFromPdfPages } from './onenote-import'
+import { oneNotePackageMessage } from '../shared/onenote-export'
 import './style.css'
 
 try {
@@ -678,6 +680,10 @@ function App() {
   const [practiceBpm, setPracticeBpm] = useState(120)
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState('')
+  const [onenoteExportBusy, setOnenoteExportBusy] = useState(false)
+  const [onenoteExportNote, setOnenoteExportNote] = useState('')
+  const onenoteExportFilesRef = useRef<HTMLInputElement>(null)
+  const onenoteExportFolderRef = useRef<HTMLInputElement>(null)
   const [chordModal, setChordModal] = useState<string | null>(null)
   const [activeChord, setActiveChord] = useState<number | null>(null)
   const [activeWord, setActiveWord] = useState<{ line: number; index: number } | null>(null)
@@ -938,6 +944,84 @@ function App() {
       if (currentSong?.id === id) { setCurrentSong(null); setView('library') }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Delete failed')
+    }
+  }
+
+  // OneNote's own export, read from disk: no token, no Graph, no browser session.
+  // The page carries its chords in HTML or PDF; the shared parser puts them back
+  // above the words they belong to and the server keeps one song per page.
+  async function importOneNoteExport(files: FileList | null) {
+    if (!files || files.length === 0) return
+    setOnenoteExportBusy(true)
+    setOnenoteExportNote('')
+    setError('')
+    const found: { title: string; notebook: string | null; body: string; sourceKey: string }[] = []
+    const problems: string[] = []
+    try {
+      for (const file of Array.from(files)) {
+        if (file.name.startsWith('.')) continue
+        const name = file.name.toLowerCase()
+        const relative =
+          (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name
+        const notebook = relative.includes('/') ? relative.split('/')[0] : undefined
+        if (name.endsWith('.one')) {
+          problems.push(oneNotePackageMessage(file.name))
+          continue
+        }
+        if (name.endsWith('.pdf')) {
+          setOnenoteExportNote(`קורא את ${file.name}…`)
+          const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise
+          const pages: string[] = []
+          const total = Math.min(pdf.numPages, 60)
+          for (let i = 1; i <= total; i++) {
+            const page = await pdf.getPage(i)
+            const content = await page.getTextContent()
+            pages.push(pdfItemsToText(content.items as any))
+          }
+          found.push(...songsFromPdfPages(pages, file.name))
+          continue
+        }
+        if (name.endsWith('.html') || name.endsWith('.htm')) {
+          found.push(...songsFromOneNoteHtml(await file.text(), { filePath: relative, notebook }))
+          continue
+        }
+        problems.push(`${file.name}: לא קובץ שיוצא מ-OneNote (HTML, PDF או .one).`)
+      }
+      if (found.length === 0) {
+        setOnenoteExportNote(problems.join('\n') || 'לא נמצאו בייצוא עמודים עם אקורדים.')
+        return
+      }
+      setOnenoteExportNote(`מעלה ${found.length} עמודים…`)
+      const result = await request<{ imported: number; updated: number; skipped: number }>(
+        '/api/onenote/export',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            folderId: currentFolder ?? undefined,
+            pages: found.map((song) => ({
+              title: song.title,
+              notebook: song.notebook,
+              body: song.body,
+              sourceKey: song.sourceKey,
+            })),
+          }),
+        },
+      )
+      const fresh = await request<{ songs: Song[] }>('/api/songs')
+      setSongs(fresh.songs)
+      setView('library')
+      setOnenoteExportNote(
+        `✦ נוספו ${result.imported} שירים · עודכנו ${result.updated}` +
+          (result.skipped ? ` · דולגו ${result.skipped}` : '') +
+          (problems.length ? `\n${problems.join('\n')}` : ''),
+      )
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'ייבוא OneNote נכשל')
+    } finally {
+      setOnenoteExportBusy(false)
+      if (onenoteExportFilesRef.current) onenoteExportFilesRef.current.value = ''
+      if (onenoteExportFolderRef.current) onenoteExportFolderRef.current.value = ''
     }
   }
 
@@ -1497,6 +1581,28 @@ function App() {
                 setTimeout(() => setProgress(''), 4000)
               }
             }} disabled={busy}>📓 Import from OneNote</button>
+            <button className="quiet" onClick={() => onenoteExportFilesRef.current?.click()} disabled={onenoteExportBusy}>
+              📄 Import OneNote export files
+            </button>
+            <button className="quiet" onClick={() => onenoteExportFolderRef.current?.click()} disabled={onenoteExportBusy}>
+              📂 Import a OneNote export folder
+            </button>
+            <input
+              ref={onenoteExportFilesRef}
+              type="file"
+              multiple
+              accept=".html,.htm,.pdf,.one"
+              style={{ display: 'none' }}
+              onChange={(e) => void importOneNoteExport(e.target.files)}
+            />
+            <input
+              ref={onenoteExportFolderRef}
+              type="file"
+              multiple
+              style={{ display: 'none' }}
+              {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
+              onChange={(e) => void importOneNoteExport(e.target.files)}
+            />
             <button className="quiet" onClick={async () => {
               const name = prompt('Folder name:')
               if (!name) return
@@ -1513,6 +1619,16 @@ function App() {
           </div>
           {currentFolder && (
             <p className="muted">Showing folder: {folders.find((f) => f.id === currentFolder)?.name}</p>
+          )}
+          <p className="muted" dir="rtl" lang="he">
+            ייבוא OneNote בלי התחברות: ב-OneNote בחרו File &gt; Export, ייצאו מחברת/מקטע/עמוד
+            ל-HTML (או PDF), ואז בחרו כאן את הקבצים או את התיקייה. כל עמוד הופך לשיר, וייבוא
+            חוזר מעדכן את אותו שיר במקום לשכפל.
+          </p>
+          {onenoteExportNote && (
+            <p className="muted" dir="rtl" lang="he" style={{ whiteSpace: 'pre-line' }}>
+              {onenoteExportNote}
+            </p>
           )}
           {!loaded ? <p>Loading…</p> : (
             <>

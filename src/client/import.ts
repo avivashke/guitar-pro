@@ -53,9 +53,14 @@ export function normalizeChordSymbol(raw: string): string {
     .replace(/^([A-G][#b]?)M(?=\d|$)/, '$1maj')
 }
 
+// "N.C." (no chord) is written where a chord would be. It is not a chord to play,
+// but a chord line carrying it must still read as a chord line, not as a lyric.
+export const NO_CHORD = /^N\.?C\.?$/i
+
 export function isChordToken(raw: string): boolean {
   const symbol = normalizeChordSymbol(raw)
   if (!symbol) return false
+  if (NO_CHORD.test(symbol)) return true
   return CANONICAL.test(symbol)
 }
 
@@ -112,6 +117,11 @@ function cleanToken(raw: string): string {
 export function chordTokensIn(line: string): { text: string; col: number }[] {
   const tokens: { text: string; col: number }[] = []
   for (const match of line.matchAll(/\S+/g)) {
+    const bare = match[0].replace(/^[|:;,·]+|[|:;,·]+$/g, '')
+    if (NO_CHORD.test(bare)) {
+      tokens.push({ text: 'N.C.', col: match.index ?? 0 })
+      continue
+    }
     const raw = cleanToken(match[0])
     if (!raw || /^[-–—./\\|]+$/.test(raw) || raw === '%') continue
     const symbol = repairChordToken(raw)
@@ -152,7 +162,9 @@ export function isChordLine(line: string): boolean {
     words.length === 0 ||
     words.every(
       (word) =>
-        isChordToken(repairChordToken(cleanToken(word))) || looksLikeMangledChord(word),
+        NO_CHORD.test(word.replace(/^[|:;,·]+|[|:;,·]+$/g, '')) ||
+        isChordToken(repairChordToken(cleanToken(word))) ||
+        looksLikeMangledChord(word),
     )
   )
 }
@@ -461,7 +473,7 @@ export function hasLyricText(segments: ChordSegment[]): boolean {
 // ---------- Uploaded file formats ----------
 
 export const FILE_ACCEPT =
-  '.pdf,.docx,.txt,.md,.markdown,.text,.html,.htm,.chordpro,.cho,.crd,.pro,.png,.jpg,.jpeg,.webp'
+  '.pdf,.docx,.txt,.md,.markdown,.text,.html,.htm,.chordpro,.cho,.crd,.pro,.png,.jpg,.jpeg,.webp,.one'
 
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp'])
 
@@ -511,6 +523,13 @@ export function unsupportedFileMessage(name: string): string {
   const ext = fileExtension(name)
   if (ext === 'doc')
     return 'קובצי Word ‎.doc ישנים אינם נתמכים. שמרו את המסמך כ‑.docx והעלו שוב.'
+  // A .one file is OneNote's own binary store; only OneNote can open it, so say how
+  // to get a readable copy instead of failing with a generic "unsupported" message.
+  if (ext === 'one')
+    return (
+      'קובץ .one הוא הפורמט הבינארי של OneNote ואי אפשר לקרוא אותו בלי OneNote. ' +
+      'ב-OneNote בחרו File > Export, בחרו HTML (או PDF), ואז ייבאו כאן את הקובץ או התיקייה שיצרו.'
+    )
   return (
     'סוג הקובץ "' +
     (ext || 'לא ידוע') +

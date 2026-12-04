@@ -1326,6 +1326,105 @@ export function createApp(
     }
   })
 
+  // Pages exported from OneNote to disk (File > Export > HTML or PDF). This path
+  // needs no token, no app registration and no browser session, which is what makes
+  // a personal Microsoft account usable. Pages are keyed by notebook + page title,
+  // so importing the same notebook again updates the songs instead of duplicating.
+  app.post('/api/onenote/export', async (c) => {
+    await ensureSchema(c.get('db'))
+    const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
+    if (!body || typeof body !== 'object' || Array.isArray(body))
+      return c.json({ error: 'Invalid body.' }, 400)
+    const pages = Array.isArray(body.pages) ? body.pages : null
+    if (!pages || pages.length === 0) return c.json({ error: 'No pages to import.' }, 400)
+    if (pages.length > 50)
+      return c.json({ error: 'Too many pages in one request (max 50).' }, 400)
+
+    const folderId = typeof body.folderId === 'string' && body.folderId ? body.folderId : null
+    if (folderId) {
+      const folder = await c
+        .get('db')
+        .prepare('SELECT id FROM folders WHERE id = ? AND owner_sub = ?')
+        .bind(folderId, c.get('user').sub)
+        .first()
+      if (!folder) return c.json({ error: 'Folder not found or access denied.' }, 403)
+    }
+
+    const owner = c.get('user').sub
+    const now = Date.now()
+    const importedTitles: string[] = []
+    const updatedTitles: string[] = []
+    let skipped = 0
+
+    for (const raw of pages) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        skipped++
+        continue
+      }
+      const page = raw as Record<string, unknown>
+      const title = typeof page.title === 'string' ? page.title.trim().slice(0, 200) : ''
+      const sheet = typeof page.body === 'string' ? page.body.trim() : ''
+      const sourceKey = typeof page.sourceKey === 'string' ? page.sourceKey.trim().slice(0, 300) : ''
+      if (!title || !sourceKey || sheet.length < 3 || sheet.length > 200000) {
+        skipped++
+        continue
+      }
+      const artist =
+        typeof page.notebook === 'string' && page.notebook.trim()
+          ? page.notebook.trim().slice(0, 200)
+          : null
+      const sourceUrl = `onenote-export:${sourceKey}`
+
+      const existing = await c
+        .get('db')
+        .prepare('SELECT id FROM songs WHERE owner_sub = ? AND source_url = ?')
+        .bind(owner, sourceUrl)
+        .first<{ id: string }>()
+
+      if (existing) {
+        // Same page: refresh the sheet in place and keep its folder and play-along.
+        await c
+          .get('db')
+          .prepare('UPDATE songs SET title = ?, artist = ?, body = ?, updated_at = ? WHERE id = ? AND owner_sub = ?')
+          .bind(title, artist, sheet, now, existing.id, owner)
+          .run()
+        updatedTitles.push(title)
+        continue
+      }
+
+      await c
+        .get('db')
+        .prepare(
+          `INSERT INTO songs (id, owner_sub, title, artist, body, source, source_url, folder_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          crypto.randomUUID(),
+          owner,
+          title,
+          artist,
+          sheet,
+          'onenote-export',
+          sourceUrl,
+          folderId,
+          now,
+          now,
+        )
+        .run()
+      importedTitles.push(title)
+    }
+
+    return c.json({
+      ok: true,
+      imported: importedTitles.length,
+      updated: updatedTitles.length,
+      skipped,
+      importedTitles,
+      updatedTitles,
+      total: pages.length,
+    })
+  })
+
   app.notFound((c) =>
     c.req.path === '/api' || c.req.path.startsWith('/api/')
       ? c.json({ error: 'Endpoint not found.' }, 404)
