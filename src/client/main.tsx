@@ -2091,6 +2091,8 @@ function PlayAlong({
   const ytFrameRef = useRef<HTMLIFrameElement | null>(null)
   const [videoTime, setVideoTime] = useState(0)
   const [playerState, setPlayerState] = useState(-1)
+  const [ytStalled, setYtStalled] = useState(false)
+  const [ytAttempt, setYtAttempt] = useState(0)
   const timerRef = useRef<number | null>(null)
   const audioCtxRef = useRef<AudioContext | null>(null)
 
@@ -2204,10 +2206,20 @@ function PlayAlong({
       } catch {
         return
       }
-      if (data?.event !== 'infoDelivery' || !data.info) return
-      if (typeof data.info.currentTime === 'number') setVideoTime(data.info.currentTime)
-      if (typeof data.info.playerState === 'number') setPlayerState(data.info.playerState)
+      // The player announces itself with initialDelivery/onReady and then keeps
+      // sending infoDelivery as its clock moves; all three mean "the recording is
+      // controllable", so the app can enable Play and follow the video.
+      if (
+        data?.event !== 'infoDelivery' &&
+        data?.event !== 'initialDelivery' &&
+        data?.event !== 'onReady'
+      ) {
+        return
+      }
+      if (typeof data.info?.currentTime === 'number') setVideoTime(data.info.currentTime)
+      if (typeof data.info?.playerState === 'number') setPlayerState(data.info.playerState)
       setYtReady(true)
+      setYtStalled(false)
     }
     window.addEventListener('message', onMessage)
     // The handshake has to be repeated until the player answers, and the clock is
@@ -2219,13 +2231,18 @@ function PlayAlong({
       )
       ytCommand('getCurrentTime')
     }, 400)
+    // If the player never answers (YouTube can answer the embed with an
+    // interstitial that a strict CSP refuses), say so instead of loading forever.
+    const stall = window.setTimeout(() => setYtStalled(true), 9000)
     return () => {
       window.removeEventListener('message', onMessage)
       window.clearInterval(tick)
+      window.clearTimeout(stall)
       setYtReady(false)
+      setYtStalled(false)
       setVideoTime(0)
     }
-  }, [mode, song.youtubeId, ytConsent])
+  }, [mode, song.youtubeId, ytConsent, ytAttempt])
 
   useEffect(() => {
     if (mode !== 'youtube' || !ytReady) return
@@ -2297,7 +2314,7 @@ function PlayAlong({
         <div className="yt-sync">
           <div className="yt-sync-frame">
             <iframe
-              key={song.youtubeId}
+              key={`${song.youtubeId}-${ytAttempt}`}
               ref={ytFrameRef}
               src={`https://www.youtube-nocookie.com/embed/${song.youtubeId}?enablejsapi=1&rel=0&playsinline=1&origin=${encodeURIComponent(location.origin)}`}
               title={`${song.title} — recording`}
@@ -2317,11 +2334,26 @@ function PlayAlong({
             />
             s into the video
           </label>
-          {!ytReady && <p className="muted">Loading the recording…</p>}
+          {!ytReady && !ytStalled && <p className="muted">Loading the recording…</p>}
+          {!ytReady && ytStalled && (
+            <p className="muted" style={{ margin: 0 }}>
+              YouTube did not load the recording.{' '}
+              <button type="button" className="quiet" onClick={() => setYtAttempt((n) => n + 1)}>
+                Try again
+              </button>{' '}
+              or use the piano accompaniment.
+            </p>
+          )}
         </div>
       )}
       <div className="playalong-controls">
         <button
+          disabled={mode === 'youtube' && ytConsent && !ytReady}
+          title={
+            mode === 'youtube' && ytConsent && !ytReady
+              ? 'The recording is still loading'
+              : undefined
+          }
           onClick={() => {
             if (playing) stop()
             else if (mode === 'youtube' && ytConsent) {
