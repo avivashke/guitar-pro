@@ -39,12 +39,20 @@ const HTML = `["results",${chunk({
   votes: 500,
   rating: 4.9,
   url: 'https://tabs.ultimate-guitar.com/tab/john-lennon/imagine-chords-4',
+})},{${chunk({
+  song: 'Let It Be',
+  artist: 'The Beatles',
+  type: 'Ukulele Chords',
+  votes: 300,
+  rating: 4.95,
+  url: 'https://tabs.ultimate-guitar.com/tab/the-beatles/let-it-be-ukulele-5',
 })}]`
 
 test('only chord sheets are returned', () => {
   const results = parseUgResults(HTML)
   expect(results.map((r) => r.title)).toContain('Imagine - John Lennon')
   expect(results.some((r) => r.url.includes('tabs-3'))).toBe(false)
+  expect(results.some((r) => r.url.includes('ukulele'))).toBe(false)
 })
 
 test('the best versions of a song come first', () => {

@@ -2242,12 +2242,12 @@ function PlayAlong({
         <button
           onClick={() => {
             if (playing) stop()
-            else if (mode === 'youtube') {
+            else if (mode === 'youtube' && ytConsent) {
               try {
                 playerRef.current?.playVideo?.()
                 setPlaying(true)
               } catch {}
-            } else startPiano()
+            } else if (mode === 'piano') startPiano()
           }}
         >
           {playing ? 'Pause' : 'Play'}

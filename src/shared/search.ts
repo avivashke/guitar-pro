@@ -27,8 +27,10 @@ export function parseUgResults(html: string): SearchResult[] {
     const votes = Number(chunk.match(/&quot;votes&quot;:(\d+)/)?.[1] ?? 0)
     const rating = Number(chunk.match(/&quot;rating&quot;:([\d.]+)/)?.[1] ?? 0)
     const url = chunk.match(TAB_URL)?.[1]
-    // Only chord sheets: an official "pro" row points elsewhere and is not a tab.
+    // Guitar chord sheets only: skip official "pro" rows (they point elsewhere),
+    // ukulele versions and other instruments that also call themselves chords.
     if (!url || !/chord/i.test(type) || seen.has(url)) return
+    if (/ukulele|bass|drum|power|video/i.test(type)) return
     seen.add(url)
     ranked.push({
       title: [song, artist].filter(Boolean).join(' - '),
