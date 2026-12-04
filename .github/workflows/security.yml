@@ -9,17 +9,24 @@ on:
 permissions:
   contents: read
 
+# This repository installs with Bun and ships bun.lock (there is no package-lock.json),
+# so every check has to run through Bun - exactly like a fresh clone does.
 jobs:
   verify-and-audit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: "22"
-          cache: "npm"
-      - run: npm ci --ignore-scripts
-      - run: npm run typecheck
-      - run: npm run build
-      - run: npm audit --audit-level=high
+          bun-version: latest
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Typecheck
+        run: bun run typecheck
+      - name: Tests
+        run: bun test
+      - name: Build
+        run: bun run build
+      - name: Audit dependencies (advisory)
+        run: bun audit
         continue-on-error: true

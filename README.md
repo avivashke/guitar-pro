@@ -95,6 +95,12 @@ In PowerShell/cmd use `copy .env.example .env` instead of `cp`. The local D1 dat
 lives in `.wrangler/state` (git-ignored), so a new checkout starts with an empty local
 library; importing the same files again rebuilds it, and the deployed site is shared.
 
+`bun run dev` binds to `127.0.0.1`, so Windows shows no firewall prompt; pass
+`-- --host 0.0.0.0` when you want to open the site from a phone on the same network.
+The four commands above run on Ubuntu, macOS and Windows for every push
+([`.github/workflows/portability.yml`](.github/workflows/portability.yml)), so a clean
+clone is checked by CI instead of assumed.
+
 ### Quality Checks & Tests
 
 ```bash
