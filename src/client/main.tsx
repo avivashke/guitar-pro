@@ -35,7 +35,7 @@ import { detectPitch, noteForFrequency } from '../shared/pitch'
 import { lyricsWithChords } from './align'
 import { activeOccurrence, buildTimeline, totalDuration, wordsOf } from './timeline'
 import { pickBestSheets } from './pick'
-import { pianoStyleFor } from '../shared/tempo'
+import { pianoStyleFor, type PianoStyle } from '../shared/tempo'
 import {
   ISRAELI_CATEGORIES,
   ISRAELI_SONGS,
@@ -2196,7 +2196,9 @@ function PlayAlong({
     audioCtxRef.current = ctx
     const startAt = ctx.currentTime + 0.12
     let scheduled = 0
-    const style = pianoStyleFor(bpm)
+    // A jazz chart stays jazz at any tempo, and a chart that names its feel gets it.
+    const style: PianoStyle = song.source === 'jazz' ? 'jazz' : pianoStyleFor(bpm)
+    const swing = /swing|shuffle|bounce/i.test(song.body || '')
     timerRef.current = window.setInterval(() => {
       const nowMs = (ctx.currentTime - startAt) * 1000
       while (
@@ -2206,7 +2208,10 @@ function PlayAlong({
         const item = timeline[scheduled]
         playPianoPattern(ctx, item.chord, startAt + item.startMs / 1000, volumeRef.current, {
           intervalMs: item.durationMs,
+          bpm,
           style,
+          timeSignature: song.timeSignature,
+          swing,
         })
         scheduled++
       }

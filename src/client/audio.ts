@@ -2,7 +2,9 @@
 // speakers get. Strings are Karplus-Strong plucks: noise excitement through a damped
 // delay line, which is how a real string decays. A live AnalyserNode sits on the same
 // master chain so the UI's own Play button can be measured.
-import { chordNotes } from './chords'
+import { chordNotes, noteIndex } from './chords'
+import type { PianoStyle } from '../shared/tempo'
+import { pianoComping } from '../shared/tempo'
 
 const NOTE_PCS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 
@@ -620,58 +622,119 @@ function schedulePianoNote(
   src.stop(when + seconds + 0.05)
 }
 
-// One piano chord: a soft bass note and a rolled voicing. `spread` is the delay
-// between adjacent notes, which is what makes it sound played rather than triggered.
+// A close, root-position voicing from C3 up. The old chord-tone map put every tone in
+// one octave in symbol order, so a Bb chord could sit above its own third; a hand on
+// keys needs the root on the bottom and the rest stacked above it.
+export function pianoVoicing(chord: string, color = false): number[] {
+  const pcs = chordNotes(chord)
+    .map((name) => noteIndex(name))
+    .filter((pc) => pc >= 0)
+  if (!pcs.length) return []
+  const root = pcs[0]
+  const base = 48 + root // the root lands in the C3 octave
+  const voiced: number[] = []
+  for (const pc of pcs) {
+    const midi = base + ((pc - root + 12) % 12)
+    if (!voiced.includes(midi)) voiced.push(midi)
+  }
+  voiced.sort((a, b) => a - b)
+
+  // Jazz colour: a ninth on top of a plain seventh chord, and no fifth underneath it
+  // (the bass has the root, the third and seventh carry the harmony). Altered chords
+  // keep exactly what the chart asked for.
+  if (color) {
+    const altered = /(?:b|#)(?:5|9|11|13)|alt|dim|°|ø/.test(chord)
+    // A ninth written right next to the root turns to mud down there; lift any tone
+    // that sits inside a whole step of the root an octave, so it rings on top.
+    for (let i = 0; i < voiced.length; i++) {
+      if (voiced[i]! > base && voiced[i]! < base + 4) voiced[i] = voiced[i]! + 12
+    }
+    voiced.sort((a, b) => a - b)
+    if (voiced.length >= 4) {
+      const fifth = voiced.indexOf(base + 7)
+      if (fifth >= 0) voiced.splice(fifth, 1)
+    }
+    if (/7/.test(chord) && !/9/.test(chord) && !altered) {
+      const ninth = base + 14
+      if (!voiced.some((midi) => (midi - ninth) % 12 === 0)) voiced.push(ninth)
+    }
+    voiced.sort((a, b) => a - b)
+  }
+  return voiced
+}
+
+// One piano chord struck as a block: every tone starts at the same instant, the way a
+// hand lands on the keys, with the bass note under it. `spread` stays available for a
+// deliberate roll, but the default is a flat, full chord.
 export function schedulePianoChord(
   ctx: BaseAudioContext,
   bus: AudioNode,
   chord: string,
   when: number,
-  opts: { level?: number; seconds?: number; spread?: number; bass?: boolean } = {},
+  opts: {
+    level?: number
+    seconds?: number
+    spread?: number
+    bass?: boolean
+    color?: boolean
+  } = {},
 ): void {
-  const midis = chordMidiNotes(chord)
+  const midis = pianoVoicing(chord, opts.color === true)
   if (!midis.length) return
   const level = opts.level ?? 0.5
   const seconds = opts.seconds ?? 2.4
-  const spread = opts.spread ?? 0.035
+  const spread = opts.spread ?? 0
   midis.forEach((midi, i) => {
     schedulePianoNote(ctx, bus, midi, when + i * spread, level, seconds)
   })
   if (opts.bass !== false) {
-    const bass = Math.max(36, midis[0] - 12)
-    schedulePianoNote(ctx, bus, bass, when, level * 0.5, seconds + 0.4)
+    const bass = Math.max(28, midis[0] - 12)
+    schedulePianoNote(ctx, bus, bass, when, level * 0.45, seconds + 0.3)
   }
 }
 
-// The accompaniment for a song without a recording: a rolled chord per change, with
-// a second, softer touch halfway through longer chords. Slow songs get a wide roll
-// and no repeat; faster ones get a light re-attack to keep the pulse.
+// The accompaniment for a song without a recording: full block chords, comped on the
+// rhythm the song's own meter and tempo imply. Each hit is a whole chord (no roll, no
+// strum), voiced close, and released before the next one so repeated hits stay clear.
 export function playPianoPattern(
   ctx: BaseAudioContext,
   chord: string,
   when = ctx.currentTime,
   volume = 0.9,
-  opts: { intervalMs?: number; style?: 'ballad' | 'pop' | 'jazz' } = {},
+  opts: {
+    intervalMs?: number
+    bpm?: number
+    style?: PianoStyle
+    timeSignature?: string
+    swing?: boolean
+  } = {},
 ): void {
   const bus = pianoBus(ctx, volume)
-  const interval = (opts.intervalMs ?? 2000) / 1000
-  const style = opts.style ?? (interval > 2.4 ? 'ballad' : 'pop')
-  const seconds = Math.min(4.2, Math.max(1.8, interval * 1.5))
-  const spread = style === 'ballad' ? 0.085 : 0.04
-  schedulePianoChord(ctx, bus, chord, when, {
-    level: 0.85,
-    seconds,
-    spread,
-  })
-  if (style !== 'ballad') {
-    const second = style === 'jazz' ? interval * 0.66 : interval * 0.5
-    schedulePianoChord(ctx, bus, chord, when + second, {
-      level: 0.4,
-      seconds: Math.max(1.2, seconds - second),
-      spread,
-      bass: false,
+  const interval = Math.max(0.25, (opts.intervalMs ?? 2000) / 1000)
+  const bpm = opts.bpm && opts.bpm > 0 ? opts.bpm : 120
+  const style = opts.style ?? 'pop'
+  const comp = pianoComping(
+    bpm,
+    opts.timeSignature,
+    opts.swing ? 'swing' : 'straight',
+  )
+  const color = style === 'jazz'
+  comp.hits.forEach((hit, index) => {
+    // Beats become a fraction of the chord's own length, so a chord that lasts half a
+    // bar still gets the same shape as one that fills the bar.
+    const at = (hit.at / comp.beatsPerBar) * interval
+    if (at >= interval - 0.01) return
+    const next = comp.hits[index + 1]
+      ? (comp.hits[index + 1].at / comp.beatsPerBar) * interval
+      : interval
+    const gap = Math.max(0.12, next - at)
+    schedulePianoChord(ctx, bus, chord, when + at, {
+      level: 0.9 * hit.level,
+      seconds: Math.min(3.6, Math.max(0.9, gap * 2.1)),
+      color,
+      bass: index === 0,
     })
-  }
+  })
 }
 
 export function playPianoChord(
@@ -680,5 +743,5 @@ export function playPianoChord(
   when = ctx.currentTime,
   volume = 0.9,
 ): void {
-  schedulePianoChord(ctx, pianoBus(ctx, volume), chord, when, { level: 0.7 })
+  schedulePianoChord(ctx, pianoBus(ctx, volume), chord, when, { level: 0.7, color: true })
 }

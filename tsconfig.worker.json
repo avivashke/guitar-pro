@@ -5,5 +5,5 @@
     "types": ["@cloudflare/workers-types", "bun"]
   },
   "include": ["src/worker", "src/shared", "tests"],
-  "exclude": ["tests/onenote-ui.test.tsx"]
+  "exclude": ["tests/onenote-ui.test.tsx", "tests/piano.test.ts"]
 }
