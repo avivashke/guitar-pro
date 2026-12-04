@@ -47,10 +47,25 @@ function decodeEntities(input: string): string {
 // then LRCLIB (crowd-sourced, no key, plain or time-stamped words) which knows many
 // songs the first one misses. A song is looked up automatically, so the sheet opens
 // with its words instead of waiting for a click.
+type LyricsVersion = { lang: string; text: string }
+
 type LyricsHit = {
-  lyrics: { lang: string; text: string }
+  versions: LyricsVersion[]
   artist: string
   source: 'lyrics.ovh' | 'lrclib.net'
+}
+
+/** One version per language, in the order the sources offered them. */
+function lyricVersions(texts: string[]): LyricsVersion[] {
+  const out: LyricsVersion[] = []
+  for (const raw of texts) {
+    const text = raw.trim()
+    if (!text) continue
+    const lang = lyricsLang(text)
+    if (out.some((version) => version.lang === lang)) continue
+    out.push({ lang, text })
+  }
+  return out
 }
 
 function tidyLyrics(raw: string): string {
@@ -109,7 +124,7 @@ function bareTitle(raw: string): string {
 async function lyricsFromLrclib(
   title: string,
   artist = '',
-): Promise<{ text: string; artist: string } | null> {
+): Promise<{ text: string; artist: string; all: { text: string; artist: string }[] } | null> {
   const usable = (row: LrclibRecord): string => {
     if (row.instrumental) return ''
     const text = row.plainLyrics
@@ -129,10 +144,11 @@ async function lyricsFromLrclib(
           'User-Agent': 'guitar-pro/1.0 (chord-sheet learner)',
         },
       })
-      if (!res.ok) return null
+      if (!res.ok) return []
       const rows = (await res.json().catch(() => null)) as LrclibRecord[] | null
       const wantedArtist = artist.trim().toLowerCase()
       const askedTitle = bareTitle(title)
+      const matches: { text: string; artist: string }[] = []
       for (const row of (rows ?? []).slice(0, 10)) {
         const text = usable(row)
         if (!text) continue
@@ -148,37 +164,46 @@ async function lyricsFromLrclib(
           !wantedArtist.includes(gotArtist)
         )
           continue
-        return { text, artist: row.artistName?.trim() || artist }
+        if (matches.some((hit) => hit.text === text)) continue
+        matches.push({ text, artist: row.artistName?.trim() || artist })
       }
-      return null
+      return matches
     } catch {
-      return null
+      return []
     }
   }
 
+  // Every matching record is kept: an artist who released the same song in two
+  // languages has both here, and the panel can offer them as buttons.
+  const collect = (hits: { text: string; artist: string }[]) =>
+    hits.length ? { text: hits[0].text, artist: hits[0].artist, all: hits } : null
+
   const exact = new URLSearchParams({ track_name: title })
   if (artist) exact.set('artist_name', artist)
-  const found = await lookup(exact)
-  if (found) return found
-  const loose = await lookup(new URLSearchParams({ q: `${title} ${artist}`.trim() }))
-  if (loose) return loose
+  const exactHits = await lookup(exact)
+  if (exactHits.length) return collect(exactHits)
+  const looseHits = await lookup(new URLSearchParams({ q: `${title} ${artist}`.trim() }))
+  if (looseHits.length) return collect(looseHits)
   // The artist on a chord sheet or a notebook export is often a notebook or page
   // name, not the performer: fall back to the title, which the record must match.
-  return artist ? lookup(new URLSearchParams({ q: title }), false) : null
+  return artist ? collect(await lookup(new URLSearchParams({ q: title }), false)) : null
 }
 
 async function findLyrics(title: string, artist = ''): Promise<LyricsHit | null> {
   const fromOvh = await lyricsFromOvh(artist, title)
   if (fromOvh)
-    return { lyrics: { lang: lyricsLang(fromOvh), text: fromOvh }, artist, source: 'lyrics.ovh' }
+    return {
+      versions: lyricVersions([fromOvh]),
+      artist,
+      source: 'lyrics.ovh',
+    }
 
   const fromLrclib = await lyricsFromLrclib(title, artist)
-  if (fromLrclib)
-    return {
-      lyrics: { lang: lyricsLang(fromLrclib.text), text: fromLrclib.text },
-      artist: fromLrclib.artist || artist,
-      source: 'lrclib.net',
-    }
+  if (fromLrclib) {
+    const versions = lyricVersions([fromLrclib.text, ...fromLrclib.all.map((hit) => hit.text)])
+    if (versions.length)
+      return { versions, artist: fromLrclib.artist || artist, source: 'lrclib.net' }
+  }
 
   // Only a title is known: lyrics.ovh's suggest endpoint supplies the artist, and
   // each suggestion is tried against both sources.
@@ -196,14 +221,17 @@ async function findLyrics(title: string, artist = ''): Promise<LyricsHit | null>
       if (!hitTitle || !hitArtist) continue
       const text = await lyricsFromOvh(hitArtist, hitTitle)
       if (text)
-        return { lyrics: { lang: lyricsLang(text), text }, artist: hitArtist, source: 'lyrics.ovh' }
-      const lr = await lyricsFromLrclib(hitTitle, hitArtist)
-      if (lr)
         return {
-          lyrics: { lang: lyricsLang(lr.text), text: lr.text },
-          artist: lr.artist || hitArtist,
-          source: 'lrclib.net',
+          versions: lyricVersions([text]),
+          artist: hitArtist,
+          source: 'lyrics.ovh',
         }
+      const lr = await lyricsFromLrclib(hitTitle, hitArtist)
+      if (lr) {
+        const versions = lyricVersions([lr.text, ...lr.all.map((hit) => hit.text)])
+        if (versions.length)
+          return { versions, artist: lr.artist || hitArtist, source: 'lrclib.net' }
+      }
     }
   } catch {
     // no lyrics found
@@ -584,10 +612,18 @@ export function createApp(
     const artist = (c.req.query('artist') || '').trim().slice(0, 120)
     if (!title) return c.json({ lyrics: null }, 400)
     const found = await findLyrics(title, artist)
+    // `lyrics` stays the first version so older clients keep working; `versions` is
+    // what the panel switches between.
     return c.json(
       found
-        ? { lyrics: found.lyrics, artist: found.artist, title, source: found.source }
-        : { lyrics: null },
+        ? {
+            versions: found.versions,
+            lyrics: found.versions[0] ?? null,
+            artist: found.artist,
+            title,
+            source: found.source,
+          }
+        : { versions: [], lyrics: null },
     )
   })
 
@@ -803,7 +839,7 @@ export function createApp(
       let lyrics: { lang: string; text: string }[] | null = null
       try {
         const found = await findLyrics(title)
-        if (found) lyrics = [found.lyrics]
+        if (found) lyrics = found.versions
       } catch {
         // keep the import when the lyrics service is unreachable
       }
@@ -1243,7 +1279,7 @@ export function createApp(
           let lyrics: string | null = null
           try {
             const found = await findLyrics(title)
-            if (found) lyrics = JSON.stringify([found.lyrics])
+            if (found) lyrics = JSON.stringify(found.versions)
           } catch {
             // ignore lookup failures
           }

@@ -29,7 +29,8 @@ import {
   extractChords, chordSequence, transposeChord, transposeSheet, COMMON_PROGRESSIONS,
   noteAtString, noteIndex, chordToneLabels, ChordVoicing,
 } from './chords'
-import type { Song, Session } from '../shared/types'
+import type { LyricVersion, Song, Session } from '../shared/types'
+import { lyricLangLabel, mergeLyricVersions, sheetLyrics } from './lyrics'
 import { detectPitch, noteForFrequency } from '../shared/pitch'
 import { lyricsWithChords } from './align'
 import { activeOccurrence, buildTimeline, totalDuration, wordsOf } from './timeline'
@@ -98,21 +99,21 @@ function parseLyricQuery(raw: string): { title: string; artist: string } {
   return { title: cleanTitle(t), artist: '' }
 }
 
-async function loadLyrics(
-  rawTitle: string,
-  artist = '',
-): Promise<{ lang: string; text: string } | null> {
+async function loadLyrics(rawTitle: string, artist = ''): Promise<LyricVersion[]> {
   const parsed = parseLyricQuery(rawTitle)
   const title = parsed.title
   const who = artist || parsed.artist
-  if (!title) return null
+  if (!title) return []
   try {
-    const r = await request<{ lyrics: { lang: string; text: string } | null }>(
+    const r = await request<{ versions?: LyricVersion[]; lyrics?: LyricVersion | null }>(
       `/api/lyrics?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(who)}`,
     )
-    return r.lyrics
+    const versions = r.versions ?? (r.lyrics ? [r.lyrics] : [])
+    return versions.filter(
+      (version) => version && typeof version.text === 'string' && version.text.trim(),
+    )
   } catch {
-    return null
+    return []
   }
 }
 
@@ -691,6 +692,7 @@ function App() {
   const [playerTime, setPlayerTime] = useState(0)
   const playerRef = useRef<HTMLAudioElement | null>(null)
   const [lyricsStatus, setLyricsStatus] = useState<'idle' | 'searching' | 'missing'>('idle')
+  const [lyricsLang, setLyricsLang] = useState<string | null>(null)
   const lyricsTriedRef = useRef(new Set<string>())
 
   const [uploadRightsAck, setUploadRightsAck] = useState(false)
@@ -723,6 +725,11 @@ function App() {
     })()
     return () => { live = false }
   }, [])
+
+  // A language choice belongs to the song on screen, not to the next one.
+  useEffect(() => {
+    setLyricsLang(null)
+  }, [currentSong?.id])
 
   // Any song that opens without words is looked up once, on its own.
   useEffect(() => {
@@ -914,17 +921,20 @@ function App() {
     if (!force && lyricsTriedRef.current.has(key)) return
     lyricsTriedRef.current.add(key)
     setLyricsStatus('searching')
-    const lyrics = await loadLyrics(song.title, song.artist)
-    if (!lyrics) {
+    const online = await loadLyrics(song.title, song.artist)
+    // The sheet's own words join as a language version only when the lookup did not
+    // already return that language.
+    const lyrics = mergeLyricVersions(online, sheetLyrics(song.body))
+    if (!lyrics.length) {
       // Not found is not final: the next time the song opens, it asks again.
       lyricsTriedRef.current.delete(key)
       setLyricsStatus('missing')
       return
     }
     setLyricsStatus('idle')
-    const withWords = { ...song, lyrics: [lyrics], updatedAt: Date.now() }
+    const withWords = { ...song, lyrics, updatedAt: Date.now() }
     setCurrentSong((cur) =>
-      cur && cur.id === song.id && !cur.lyrics?.length ? { ...cur, lyrics: [lyrics] } : cur,
+      cur && cur.id === song.id && !cur.lyrics?.length ? { ...cur, lyrics } : cur,
     )
     if (song.id.startsWith('tmp-')) return
     setSongs((prev) => prev.map((s) => (s.id === song.id ? withWords : s)))
@@ -932,11 +942,11 @@ function App() {
       const r = await request<{ song: Song }>(`/api/songs/${song.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lyrics: [lyrics] }),
+        body: JSON.stringify({ lyrics }),
       })
       setSongs((prev) => prev.map((s) => (s.id === r.song.id ? r.song : s)))
       setCurrentSong((cur) =>
-        cur && cur.id === r.song.id && !cur.lyrics?.length ? { ...cur, lyrics: [lyrics] } : cur,
+        cur && cur.id === r.song.id && !cur.lyrics?.length ? { ...cur, lyrics } : cur,
       )
     } catch {
       // The words still show in this session; saving manually retries the write.
@@ -1130,9 +1140,14 @@ function App() {
         (s.title + ' ' + s.artist + ' ' + s.style).toLowerCase().includes(israeliFilter)),
   )
   const displayedBody = currentSong ? (transpose !== 0 ? transposeSheet(currentSong.body, transpose) : currentSong.body) : ''
+  // Language buttons switch between the versions a song was found in; the chosen one
+  // is also the text the chords are placed over.
+  const lyricVersions = currentSong?.lyrics ?? []
+  const activeLyric =
+    lyricVersions.find((version) => version.lang === lyricsLang) ?? lyricVersions[0] ?? null
   // A sheet with only changes and a separate lyrics block become one sing-along
   // sheet: the chords are placed over the words from the lyrics lookup.
-  const primaryLyrics = currentSong?.lyrics?.[0]?.text
+  const primaryLyrics = activeLyric?.text
   const chordedLyrics =
     currentSong && primaryLyrics ? lyricsWithChords(displayedBody, primaryLyrics) : null
   const sheetBody = chordedLyrics ?? displayedBody
@@ -1266,6 +1281,26 @@ function App() {
           <section className="song-lyrics">
             <div className="lyrics-head">
               <h3>Lyrics</h3>
+              {lyricVersions.length > 1 && (
+                <div className="lyrics-langs" role="group" aria-label="Lyrics language">
+                  {lyricVersions.map((version) => (
+                    <button
+                      key={version.lang}
+                      type="button"
+                      className={version.lang === activeLyric?.lang ? 'active' : 'quiet'}
+                      aria-pressed={version.lang === activeLyric?.lang}
+                      title={
+                        version.source === 'sheet'
+                          ? 'Words from the imported sheet'
+                          : 'Words found online'
+                      }
+                      onClick={() => setLyricsLang(version.lang)}
+                    >
+                      {lyricLangLabel(version.lang)}
+                    </button>
+                  ))}
+                </div>
+              )}
               <button
                 className="quiet"
                 disabled={lyricsStatus === 'searching'}
@@ -1286,18 +1321,14 @@ function App() {
                 placement against the recording.
               </p>
             )}
-            {currentSong.lyrics?.length ? (
+            {activeLyric ? (
               chordedLyrics ? (
                 <details className="raw-text">
                   <summary>Original lyrics text</summary>
-                  {currentSong.lyrics.map((l, i) => (
-                    <pre key={i} className="lyric-text">{l.text}</pre>
-                  ))}
+                  <pre className="lyric-text">{activeLyric.text}</pre>
                 </details>
               ) : (
-                currentSong.lyrics.map((l, i) => (
-                  <pre key={i} className="lyric-text">{l.text}</pre>
-                ))
+                <pre className="lyric-text">{activeLyric.text}</pre>
               )
             ) : (
               <p className="muted" role="status">

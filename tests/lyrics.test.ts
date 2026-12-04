@@ -145,6 +145,33 @@ test('a notebook name used as the artist still finds the song by its title', asy
   expect(body.lyrics?.text).toContain('Today is gonna be the day')
 })
 
+test('a song released in two languages offers both versions', async () => {
+  mockFetch((url) => {
+    if (url.startsWith('https://lrclib.net/api/search')) {
+      return json([
+        {
+          trackName: 'שיר',
+          artistName: 'אמן',
+          plainLyrics: 'מאז שעזבת הרבה השתנה כאן\nזהו זמן שיגעון',
+        },
+        {
+          trackName: 'שיר',
+          artistName: 'אמן',
+          plainLyrics: 'Since you left a lot has changed here\nThis is a time of madness',
+        },
+      ])
+    }
+    return null
+  })
+
+  const body = (await (await ask('שיר', 'אמן')).json()) as {
+    versions: { lang: string; text: string }[]
+    lyrics: { lang: string } | null
+  }
+  expect(body.versions.map((version) => version.lang)).toEqual(['he', 'en'])
+  expect(body.lyrics?.lang).toBe('he')
+})
+
 test('a keyword hit whose title is a different song is refused', async () => {
   mockFetch((url) => {
     if (url.startsWith('https://lrclib.net/api/search')) {

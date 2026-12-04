@@ -123,6 +123,8 @@ button.active { background: #4a7a5a; }
 .song-lyrics { margin-top: 24px; padding: 16px 18px; background: #12160f; border: 1px solid #2a2f2a; border-radius: 12px; }
 .lyrics-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .lyrics-head h3 { margin: 0; }
+.lyrics-langs { display: inline-flex; gap: 6px; margin-left: auto; }
+.lyrics-langs button { min-height: 30px; padding: 4px 12px; font-size: 12px; border: 1px solid #2a2f2a; }
 .lyric-text { white-space: pre-wrap; font-family: inherit; font-size: 14px; line-height: 1.8; color: #d8dcd2; margin: 12px 0 0; max-height: 480px; overflow: auto; }
 .lyrics-grid { display: grid; gap: 10px; }
 .lyric-item { background: #12160f; border: 1px solid #2a2f2a; border-radius: 10px; padding: 10px 12px; }

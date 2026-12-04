@@ -16,6 +16,7 @@ export type ChordVoicing = {
 export type LyricVersion = {
   lang: string // ISO language code, e.g. 'en', 'es', 'he'
   text: string
+  source?: 'web' | 'sheet' // where these words came from, for the language buttons
 }
 
 export type Song = {
