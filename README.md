@@ -28,7 +28,8 @@ An interactive full-stack guitar learning web app deployed on **Cloudflare Worke
   - One song per page, keyed by notebook + page title: re-importing updates the existing song. A `.one` file is refused with export instructions. See [docs/onenote-export.md](docs/onenote-export.md).
 - **Edge Persistence & Guest/Authenticated Libraries**
   - Backed by **Cloudflare D1** (`DB` binding) with parameterized queries and idempotent SQL migrations (`migrations/`).
-  - Supports per-browser guest libraries via `HttpOnly` session cookies (`gp_guest`) as well as optional OAuth sign-in.
+  - No account is needed: every visitor gets a signed `HttpOnly` cookie (`gp_guest`) and their songs, folders and edits are written to Cloudflare D1 under that identity, so they survive reloads and redeploys. OAuth sign-in stays optional.
+  - The cookie's signing key is stable by construction: `GUEST_COOKIE_SECRET` when configured, otherwise a key minted once and stored in the D1 `app_settings` table — a per-isolate key would silently hand the same browser an empty library.
 
 ---
 
