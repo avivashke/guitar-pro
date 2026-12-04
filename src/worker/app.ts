@@ -1614,8 +1614,14 @@ export function createApp(
       ? c.json({ error: 'Endpoint not found.' }, 404)
       : c.env.ASSETS.fetch(c.req.raw),
   )
-  app.onError((_error, c) =>
-    c.json({ error: 'Something went wrong. Please try again.' }, 500),
-  )
+  app.onError((error, c) => {
+    // Keep the message out of the response, but make the failure findable in logs:
+    // a 500 nobody can diagnose is a bug that never gets fixed.
+    console.error(
+      `[guitar-pro] ${c.req.method} ${new URL(c.req.url).pathname} failed:`,
+      error instanceof Error ? error.stack || error.message : String(error),
+    )
+    return c.json({ error: 'Something went wrong. Please try again.' }, 500)
+  })
   return app
 }
