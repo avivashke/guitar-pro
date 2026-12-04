@@ -91,7 +91,34 @@ button.active { background: #4a7a5a; }
 .progressions { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 12px; }
 .prog-card { background: #161a16; border: 1px solid #2a2f2a; border-radius: 12px; padding: 14px; }
 .prog-card div { margin-top: 8px; }
-.playalong-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.playalong-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  /* The transport stays in reach while the sheet scrolls: play and pause are never
+     something you have to scroll back up to find. */
+  position: sticky;
+  bottom: 0;
+  z-index: 6;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(13, 17, 13, 0.96);
+  backdrop-filter: blur(6px);
+}
+.transport-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 88px;
+  justify-content: center;
+  font-weight: 600;
+}
+.transport-btn:disabled { opacity: 0.45; cursor: default; }
+.transport-play:not(:disabled) { border-color: #f6c453; }
+.keyboard-hint { font-size: 12px; }
 .playalong-current { margin: 12px 0 4px; }
 .big-chord { font-size: 28px; font-weight: 700; color: #d4a574; }
 .playalong-timeline { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }

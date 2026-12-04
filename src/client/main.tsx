@@ -2166,19 +2166,30 @@ function PlayAlong({
   const [ytAttempt, setYtAttempt] = useState(0)
   const timerRef = useRef<number | null>(null)
   const audioCtxRef = useRef<AudioContext | null>(null)
+  // Where the playhead was when the sound stopped: Play resumes there instead of
+  // starting the song over, which is what the Pause button has to mean.
+  const elapsedRef = useRef(0)
+  // The space bar has to reach the transport even though the handler is attached once;
+  // these refs always hold the current state and the current functions.
+  const playingRef = useRef(false)
+  playingRef.current = playing
+  const transportRef = useRef({ play: () => {}, pause: () => {} })
 
   useEffect(() => {
     volumeRef.current = volume
   }, [volume])
 
   // A new song, or the same song with a different tempo, starts from the beginning.
+  // Keyed on the song itself, not on its recording: the lyrics lookup can attach a
+  // youtubeId to a song that is already open, and that must not stop the play-along.
   useEffect(() => {
     setMode(song.youtubeId ? 'youtube' : 'piano')
     setElapsed(0)
+    elapsedRef.current = 0
     setPlaying(false)
     onActiveChord(null, null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [song.id, song.youtubeId])
+  }, [song.id])
 
   useEffect(() => {
     return () => {
@@ -2190,23 +2201,35 @@ function PlayAlong({
   // The accompaniment: calm piano, scheduled just ahead of the clock. Each chord
   // gets its own start time from the timeline, so the piano, the progress bar and
   // the highlight on the sheet all follow the same clock.
-  function startPiano() {
+  function startPiano(fromMs = 0) {
+    // Never leave a previous run sounding underneath a new one.
+    if (timerRef.current) {
+      window.clearInterval(timerRef.current)
+      timerRef.current = null
+    }
+    audioCtxRef.current?.close().catch(() => {})
     const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
     void ctx.resume()
     audioCtxRef.current = ctx
+    const begin = fromMs > 0 && fromMs < duration ? fromMs : 0
     const startAt = ctx.currentTime + 0.12
-    let scheduled = 0
+    // Resuming lands inside the chord that was sounding; it plays at once, and the
+    // chords after it keep their place on the clock.
+    let scheduled = timeline.findIndex((item) => item.startMs + item.durationMs > begin)
+    if (scheduled < 0) scheduled = timeline.length
     // A jazz chart stays jazz at any tempo, and a chart that names its feel gets it.
     const style: PianoStyle = song.source === 'jazz' ? 'jazz' : pianoStyleFor(bpm)
     const swing = /swing|shuffle|bounce/i.test(song.body || '')
     timerRef.current = window.setInterval(() => {
-      const nowMs = (ctx.currentTime - startAt) * 1000
+      const nowMs = begin + (ctx.currentTime - startAt) * 1000
+      elapsedRef.current = nowMs
       while (
         scheduled < timeline.length &&
         timeline[scheduled].startMs < nowMs + 450
       ) {
         const item = timeline[scheduled]
-        playPianoPattern(ctx, item.chord, startAt + item.startMs / 1000, volumeRef.current, {
+        const at = startAt + Math.max(0, (item.startMs - begin) / 1000)
+        playPianoPattern(ctx, item.chord, at, volumeRef.current, {
           intervalMs: item.durationMs,
           bpm,
           style,
@@ -2236,6 +2259,7 @@ function PlayAlong({
 
   function stop() {
     setPlaying(false)
+    elapsedRef.current = Math.max(0, elapsedRef.current)
     if (timerRef.current) {
       window.clearInterval(timerRef.current)
       timerRef.current = null
@@ -2250,15 +2274,51 @@ function PlayAlong({
 
   function restart() {
     stop()
+    elapsedRef.current = 0
     setElapsed(0)
     if (mode === 'youtube') {
       ytCommand('seekTo', [0, true])
       ytCommand('playVideo')
       setPlaying(true)
     } else {
-      startPiano()
+      startPiano(0)
     }
   }
+
+  function play() {
+    if (playingRef.current) return
+    if (mode === 'youtube' && ytConsent) {
+      ytCommand('playVideo')
+      setPlaying(true)
+    } else if (mode === 'piano') {
+      startPiano(elapsedRef.current)
+    }
+  }
+
+  function pausePlayback() {
+    if (!playingRef.current) return
+    stop()
+  }
+
+  transportRef.current = { play, pause: pausePlayback }
+
+  // Space plays and pauses, the way it does on YouTube (K works there too, so it works
+  // here); typing in a field must never be hijacked. Attached once: the refs above keep
+  // it pointed at the current render.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return
+      if (event.code !== 'Space' && event.key.toLowerCase() !== 'k') return
+      const target = event.target as HTMLElement | null
+      if (target && typeof target.closest === 'function' && target.closest('input, textarea, select, [contenteditable="true"]')) return
+      if (document.querySelector('.modal-backdrop')) return
+      event.preventDefault()
+      if (playingRef.current) transportRef.current.pause()
+      else transportRef.current.play()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   // The embedded player is controlled over postMessage, so no third-party script is
   // loaded and the page keeps its strict Content-Security-Policy.
@@ -2325,6 +2385,7 @@ function PlayAlong({
     const rawMs = (videoTime - offset) * 1000
     // Until the video reaches the song's first chord, nothing is highlighted.
     setElapsed(Math.max(0, Math.min(rawMs, duration || rawMs)))
+    elapsedRef.current = Math.max(0, Math.min(rawMs, duration || rawMs))
     reportActive(rawMs < 0 ? -1 : activeOccurrence(timeline, rawMs))
   }, [mode, ytReady, videoTime, offset, timeline, duration])
 
@@ -2359,6 +2420,7 @@ function PlayAlong({
             onClick={() => {
               stop()
               setElapsed(0)
+              elapsedRef.current = 0
               setMode('youtube')
             }}
           >
@@ -2369,6 +2431,7 @@ function PlayAlong({
             onClick={() => {
               stop()
               setElapsed(0)
+              elapsedRef.current = 0
               setMode('piano')
             }}
           >
@@ -2422,27 +2485,37 @@ function PlayAlong({
           )}
         </div>
       )}
-      <div className="playalong-controls">
+      <div className="playalong-controls" role="group" aria-label="Play-along transport">
         <button
-          disabled={mode === 'youtube' && ytConsent && !ytReady}
+          type="button"
+          className="transport-btn transport-play"
+          disabled={playing || (mode === 'youtube' && ytConsent && !ytReady)}
           title={
             mode === 'youtube' && ytConsent && !ytReady
               ? 'The recording is still loading'
-              : undefined
+              : 'Play (Space)'
           }
-          onClick={() => {
-            if (playing) stop()
-            else if (mode === 'youtube' && ytConsent) {
-              ytCommand('playVideo')
-              setPlaying(true)
-            } else if (mode === 'piano') startPiano()
-          }}
+          aria-label="Play"
+          onClick={play}
         >
-          {playing ? 'Pause' : 'Play'}
+          <span aria-hidden="true">▶</span> Play
+        </button>
+        <button
+          type="button"
+          className="transport-btn transport-pause"
+          disabled={!playing}
+          title="Pause (Space)"
+          aria-label="Pause"
+          onClick={pausePlayback}
+        >
+          <span aria-hidden="true">⏸</span> Pause
         </button>
         <button className="quiet" onClick={restart}>
           Restart
         </button>
+        <span className="muted keyboard-hint" aria-hidden="true">
+          Space / K — play · pause
+        </span>
         {mode === 'piano' && (
           <label className="volume-control">
             Volume
