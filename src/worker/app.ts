@@ -96,20 +96,120 @@ async function findLyrics(
 
 const GUEST_COOKIE = 'gp_guest'
 const GUEST_ID = /^[0-9a-f-]{36}$/i
+const MAX_FETCH_BYTES = 2 * 1024 * 1024
+const EPHEMERAL_GUEST_SECRET = crypto.getRandomValues(new Uint8Array(32)).reduce(
+  (acc, b) => acc + b.toString(16).padStart(2, '0'),
+  '',
+)
+
+const ALLOWED_FETCH_HOSTS = new Set([
+  'tabs.ultimate-guitar.com',
+  'www.ultimate-guitar.com',
+  'ultimate-guitar.com',
+  'chords-and-tabs.net',
+  'www.chords-and-tabs.net',
+  'chordie.com',
+  'www.chordie.com',
+  'e-chords.com',
+  'www.e-chords.com',
+  'tab4u.com',
+  'www.tab4u.com',
+  'negina.co.il',
+  'www.negina.co.il',
+  'shironet.mako.co.il',
+  'lyrics.ovh',
+  'api.lyrics.ovh',
+])
+
+function isAllowedChordUrl(rawUrl: string): URL | null {
+  try {
+    const parsed = new URL(rawUrl)
+    if (parsed.protocol !== 'https:') return null
+    if (parsed.port && parsed.port !== '443') return null
+    if (parsed.username || parsed.password) return null
+    const host = parsed.hostname.toLowerCase()
+    if (!ALLOWED_FETCH_HOSTS.has(host)) return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+const rateBuckets = new Map<string, { count: number; resetAt: number }>()
+function enforceRateLimit(c: Context<AppContext>, bucket: string, max: number, windowMs = 60_000): boolean {
+  const ip =
+    c.req.header('cf-connecting-ip') ||
+    c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ||
+    'unknown'
+  const key = `${bucket}:${ip}`
+  const now = Date.now()
+  if (rateBuckets.size > 2000) rateBuckets.clear()
+  const entry = rateBuckets.get(key)
+  if (!entry || now > entry.resetAt) {
+    rateBuckets.set(key, { count: 1, resetAt: now + windowMs })
+    return true
+  }
+  if (entry.count >= max) return false
+  entry.count += 1
+  return true
+}
+
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
+async function signGuestValue(id: string, secret: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  )
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(id))
+  const hex = Array.from(new Uint8Array(sig))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+  return `${id}.${hex}`
+}
+
+async function verifyGuestValue(raw: string | undefined, secret: string): Promise<string | null> {
+  if (!raw) return null
+  const dot = raw.indexOf('.')
+  if (dot <= 0) return null
+  const id = raw.slice(0, dot)
+  if (!GUEST_ID.test(id)) return null
+  const expected = await signGuestValue(id, secret)
+  return constantTimeEqual(raw, expected) ? id : null
+}
+
+function isValidOneDrivePath(raw: unknown): string | null {
+  const path = raw ? String(raw).trim() : '/me/drive/root/children'
+  if (path.includes('..') || path.includes('://') || path.includes('?') || path.includes('#')) return null
+  if (!/^\/me\/drive\/(?:root\/children|items\/[A-Za-z0-9_!-]+\/children|root:\/[A-Za-z0-9 _./()-]+:\/children)$/.test(path)) {
+    return null
+  }
+  return path
+}
 
 // Without an auth provider there is still a usable library: one owner per browser,
-// identified by an HttpOnly cookie. It is a fallback for the default auth path only;
+// identified by a signed HttpOnly cookie. It is a fallback for the default auth path only;
 // injected authenticators (tests) keep the strict 401 behaviour.
 export function createApp(
   authenticate: Authenticate = currentUser,
   { guestMode = authenticate === currentUser }: { guestMode?: boolean } = {},
 ) {
-  const guest = (c: Context<AppContext>): FreebuffUser => {
-    const existing = getCookie(c, GUEST_COOKIE)
-    if (existing && GUEST_ID.test(existing))
+  const guest = async (c: Context<AppContext>): Promise<FreebuffUser> => {
+    const secret = c.env.GUEST_COOKIE_SECRET || EPHEMERAL_GUEST_SECRET
+    const existing = await verifyGuestValue(getCookie(c, GUEST_COOKIE), secret)
+    if (existing)
       return { sub: `guest:${existing}`, name: 'Guest' }
     const id = crypto.randomUUID()
-    setCookie(c, GUEST_COOKIE, id, {
+    const signed = await signGuestValue(id, secret)
+    setCookie(c, GUEST_COOKIE, signed, {
       httpOnly: true,
       sameSite: 'Lax',
       path: '/',
@@ -119,9 +219,16 @@ export function createApp(
     return { sub: `guest:${id}`, name: 'Guest' }
   }
   const identify = async (c: Context<AppContext>): Promise<FreebuffUser | null> =>
-    (await authenticate(c.req.raw, c.env)) ?? (guestMode ? guest(c) : null)
+    (await authenticate(c.req.raw, c.env)) ?? (guestMode ? await guest(c) : null)
 
   const app = new Hono<AppContext>()
+  app.get('/.well-known/security.txt', (c) =>
+    c.text(
+      'Contact: mailto:avivashke95@gmail.com\nExpires: 2027-12-04T23:59:59.000Z\nPreferred-Languages: he, en\nCanonical: https://guitar-pro.workers.dev/.well-known/security.txt\n',
+      200,
+      { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
+    ),
+  )
   app.get('/api/health', (c) => c.json({ ok: true }))
   app.use('/api/*', async (c, next) => {
     c.header('Cache-Control', 'private, no-store')
@@ -150,9 +257,11 @@ export function createApp(
     })
   })
 
-  // Public search proxy (no auth required, but origin-checked on mutations only)
+  // Public search proxy (rate-limited)
   app.get('/api/search', async (c) => {
-    const q = c.req.query('q')?.trim()
+    if (!enforceRateLimit(c, 'search', 30))
+      return c.json({ results: [], error: 'Rate limit exceeded. Please wait a minute.' }, 429)
+    const q = c.req.query('q')?.trim().slice(0, 120)
     if (!q) return c.json({ results: [] })
     const url = `https://www.ultimate-guitar.com/search.php?search_type=title&value=${encodeURIComponent(q)}`
     try {
@@ -162,8 +271,9 @@ export function createApp(
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
           Accept: 'text/html',
         },
+        signal: AbortSignal.timeout(10_000),
       })
-      const html = await res.text()
+      const html = (await res.text()).slice(0, MAX_FETCH_BYTES)
       const results: { title: string; url: string; snippet: string }[] = []
       const seen = new Set<string>()
       const re = /&quot;song_name&quot;:&quot;([^&]+)&quot;[\s\S]*?&quot;artist_name&quot;:&quot;([^&]+)&quot;[\s\S]*?&quot;tab_url&quot;:&quot;(https:\/\/tabs\.ultimate-guitar\.com\/tab\/[^&]+)&quot;/g
@@ -179,23 +289,45 @@ export function createApp(
         if (results.length >= 20) break
       }
       return c.json({ results })
-    } catch (e) {
-      return c.json({ results: [], error: String(e) })
+    } catch {
+      return c.json({ results: [], error: 'Search service is temporarily unavailable.' }, 502)
     }
   })
 
   app.get('/api/fetch-page', async (c) => {
-    const url = c.req.query('url')
-    if (!url || !/^https?:\/\//.test(url)) return c.json({ error: 'bad url' }, 400)
+    if (!enforceRateLimit(c, 'fetch-page', 20))
+      return c.json({ error: 'Rate limit exceeded. Please wait a minute.' }, 429)
+    const url = c.req.query('url') || ''
+    const safeUrl = isAllowedChordUrl(url)
+    if (!safeUrl) {
+      return c.json({ error: 'URL host is not permitted for chord import.' }, 400)
+    }
     try {
-      const res = await fetch(url, {
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (compatible; GuitarPro/1.0)',
-          Accept: 'text/html,text/plain',
-        },
-      })
-      const html = await res.text()
+      let currentTarget: URL = safeUrl
+      let res: Response | null = null
+      for (let hop = 0; hop < 3; hop++) {
+        res = await fetch(currentTarget.toString(), {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (compatible; GuitarPro/1.0)',
+            Accept: 'text/html,text/plain',
+          },
+          redirect: 'manual',
+          signal: AbortSignal.timeout(10_000),
+        })
+        if (res.status >= 300 && res.status < 400) {
+          const loc = res.headers.get('location')
+          if (!loc) break
+          const next = isAllowedChordUrl(new URL(loc, currentTarget).toString())
+          if (!next) return c.json({ error: 'Redirect target host is not permitted.' }, 400)
+          currentTarget = next
+          continue
+        }
+        break
+      }
+      if (!res || !res.ok) return c.json({ error: 'Could not fetch chord page.' }, 502)
+      const len = Number(res.headers.get('content-length') || '0')
+      if (len > MAX_FETCH_BYTES) return c.json({ error: 'Remote page exceeds size limit.' }, 413)
+      const html = (await res.text()).slice(0, MAX_FETCH_BYTES)
       const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)
       const title = titleMatch?.[1]?.trim() || ''
       // Try to extract embedded chord content (e.g. Ultimate Guitar wiki_tab)
@@ -244,8 +376,8 @@ export function createApp(
           .trim(),
         text: decodeEntities(text).trim().slice(0, 200000),
       })
-    } catch (e) {
-      return c.json({ error: String(e) }, 500)
+    } catch {
+      return c.json({ error: 'Failed to fetch chord page.' }, 502)
     }
   })
 
@@ -253,7 +385,9 @@ export function createApp(
   // The public search page is scraped (no API key), and only the fields needed to
   // build an in-app playlist are returned.
   app.get('/api/youtube', async (c) => {
-    const q = (c.req.query('q') || '').trim()
+    if (!enforceRateLimit(c, 'youtube', 40))
+      return c.json({ videos: [], error: 'Rate limit exceeded.' }, 429)
+    const q = (c.req.query('q') || '').trim().slice(0, 120)
     if (!q) return c.json({ videos: [] })
     try {
       const res = await fetch(
@@ -264,9 +398,10 @@ export function createApp(
               'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             'Accept-Language': 'en-US,en;q=0.9',
           },
+          signal: AbortSignal.timeout(10_000),
         },
       )
-      const html = await res.text()
+      const html = (await res.text()).slice(0, MAX_FETCH_BYTES)
       const decode = (raw: string) => {
         try {
           return JSON.parse(`"${raw}"`) as string
@@ -291,8 +426,8 @@ export function createApp(
         if (videos.length >= 8) break
       }
       return c.json({ videos })
-    } catch (e) {
-      return c.json({ videos: [], error: String(e) })
+    } catch {
+      return c.json({ videos: [], error: 'YouTube lookup temporarily unavailable.' }, 502)
     }
   })
 
@@ -300,8 +435,10 @@ export function createApp(
   // lyrics.ovh is free and needs no key; when only a title is known its suggest
   // endpoint supplies the artist.
   app.get('/api/lyrics', async (c) => {
-    const title = (c.req.query('title') || '').trim()
-    const artist = (c.req.query('artist') || '').trim()
+    if (!enforceRateLimit(c, 'lyrics', 40))
+      return c.json({ lyrics: null, error: 'Rate limit exceeded.' }, 429)
+    const title = (c.req.query('title') || '').trim().slice(0, 120)
+    const artist = (c.req.query('artist') || '').trim().slice(0, 120)
     if (!title) return c.json({ lyrics: null }, 400)
     const found = await findLyrics(title, artist)
     return c.json(
@@ -465,6 +602,10 @@ export function createApp(
       const file = body.file as File | undefined
       if (!file || !(file instanceof File))
         return c.json({ error: 'No file provided.' }, 400)
+      if (!enforceRateLimit(c, 'upload', 20))
+        return c.json({ error: 'Too many uploads. Please wait a minute.' }, 429)
+      if (file.size > 15 * 1024 * 1024)
+        return c.json({ error: 'File exceeds the 15 MB maximum upload size.' }, 413)
 
       const name = file.name.toLowerCase()
       let text = ''
@@ -488,12 +629,7 @@ export function createApp(
       } else if (name.endsWith('.docx')) {
         return c.json({ error: 'DOCX parsing requires client-side processing. Please use the upload page in the browser.' }, 400)
       } else {
-        // Try reading as text
-        try {
-          text = await file.text()
-        } catch {
-          return c.json({ error: 'Unsupported file format.' }, 400)
-        }
+        return c.json({ error: 'Unsupported file format.' }, 400)
       }
 
       if (!text.trim())
@@ -569,8 +705,8 @@ export function createApp(
         .run()
 
       return c.json({ song: { ...song, lyrics: lyrics ?? undefined } }, 201)
-    } catch (e) {
-      return c.json({ error: `Upload failed: ${String(e)}` }, 500)
+    } catch {
+      return c.json({ error: 'Upload failed. Please check the file format and try again.' }, 500)
     }
   })
 
@@ -669,25 +805,68 @@ export function createApp(
     c.set('db', c.env.DB)
     const row = await c
       .get('db')
-      .prepare('SELECT * FROM onedrive_tokens WHERE owner_sub = ?')
+      .prepare('SELECT owner_sub, expires_at, scope FROM onedrive_tokens WHERE owner_sub = ?')
       .bind(c.get('user').sub)
-      .first()
-    return row ? c.json({ ok: true, token: row.access_token, refresh_token: row.refresh_token, expires_at: row.expires_at, scope: row.scope }) : c.json({ ok: false })
+      .first<{ owner_sub: string; expires_at: number; scope: string | null }>()
+    return row ? c.json({ ok: true, connected: true, expires_at: row.expires_at, scope: row.scope }) : c.json({ ok: false, connected: false })
   })
 
   app.delete('/api/onedrive/token', async (c) => {
     const user = await identify(c)
     if (!user) return c.json({ error: 'Sign in required.' }, 401)
+    if (!isSameOriginRequest(c.req.raw, appOrigin(c.req.raw, c.env)))
+      return c.json({ error: 'Cross-origin request refused.' }, 403)
     if (!c.env.DB) return c.json({ error: 'This app is still being set up.' }, 503)
     await ensureSchema(c.env.DB)
     c.set('user', user)
     c.set('db', c.env.DB)
     const removed = await c
       .get('db')
-      .prepare('DELETE FROM onedrive_tokens WHERE owner_sub = ? RETURNING id')
+      .prepare('DELETE FROM onedrive_tokens WHERE owner_sub = ? RETURNING owner_sub')
       .bind(c.get('user').sub)
       .first()
     return removed ? c.json({ ok: true }) : c.json({ ok: false })
+  })
+
+  // Amendment 13 (Israel Privacy Law): full data export and erasure for the signed-in user or guest session.
+  app.get('/api/account/export', async (c) => {
+    if (!enforceRateLimit(c, 'account-export', 15))
+      return c.json({ error: 'Too many requests.' }, 429)
+    const user = await identify(c)
+    if (!user) return c.json({ error: 'Sign in required.' }, 401)
+    if (!c.env.DB) return c.json({ error: 'This app is still being set up.' }, 503)
+    await ensureSchema(c.env.DB)
+    const db = c.env.DB
+    const songsRows = await db.prepare('SELECT * FROM songs WHERE owner_sub = ? ORDER BY updated_at DESC').bind(user.sub).all<SongRow>()
+    const folderRows = await db.prepare('SELECT id, name, parent_id, created_at, updated_at FROM folders WHERE owner_sub = ?').bind(user.sub).all()
+    const tokenRow = await db.prepare('SELECT expires_at, scope, updated_at FROM onedrive_tokens WHERE owner_sub = ?').bind(user.sub).first()
+    return c.json({
+      exportedAt: new Date().toISOString(),
+      controller: 'Aviv Ashkenazi (avivashke95@gmail.com)',
+      subject: user.sub,
+      songs: songsRows.results.map(mapSong),
+      folders: folderRows.results,
+      onedriveConnection: tokenRow ?? null,
+    })
+  })
+
+  app.delete('/api/account/data', async (c) => {
+    if (!enforceRateLimit(c, 'account-delete', 10))
+      return c.json({ error: 'Too many requests.' }, 429)
+    const user = await identify(c)
+    if (!user) return c.json({ error: 'Sign in required.' }, 401)
+    if (!isSameOriginRequest(c.req.raw, appOrigin(c.req.raw, c.env)))
+      return c.json({ error: 'Cross-origin request refused.' }, 403)
+    if (!c.env.DB) return c.json({ error: 'This app is still being set up.' }, 503)
+    await ensureSchema(c.env.DB)
+    const db = c.env.DB
+    await db.prepare('DELETE FROM songs WHERE owner_sub = ?').bind(user.sub).run()
+    await db.prepare('DELETE FROM folders WHERE owner_sub = ?').bind(user.sub).run()
+    await db.prepare('DELETE FROM onedrive_tokens WHERE owner_sub = ?').bind(user.sub).run()
+    if (user.sub.startsWith('guest:')) {
+      setCookie(c, GUEST_COOKIE, '', { path: '/', maxAge: 0, httpOnly: true, sameSite: 'Lax', secure: new URL(c.req.url).protocol === 'https:' })
+    }
+    return c.json({ ok: true, deleted: true })
   })
 
   // Folder routes
@@ -705,14 +884,16 @@ export function createApp(
         .bind(c.get('user').sub)
         .all<{ id: string; name: string; parent_id: string | null; created_at: number; updated_at: number }>()
       return c.json({ folders: rows.results.map((r) => ({ id: r.id, name: r.name, parentId: r.parent_id, createdAt: r.created_at, updatedAt: r.updated_at })) })
-    } catch (e) {
-      return c.json({ error: String(e) }, 500)
+    } catch {
+      return c.json({ error: 'Failed to load folders.' }, 500)
     }
   })
 
   app.post('/api/folders', async (c) => {
     const user = await identify(c)
     if (!user) return c.json({ error: 'Sign in required.' }, 401)
+    if (!isSameOriginRequest(c.req.raw, appOrigin(c.req.raw, c.env)))
+      return c.json({ error: 'Cross-origin request refused.' }, 403)
     if (!c.env.DB) return c.json({ error: 'This app is still being set up.' }, 503)
     await ensureSchema(c.env.DB)
     c.set('user', user)
@@ -745,6 +926,8 @@ export function createApp(
   app.delete('/api/folders/:id', async (c) => {
     const user = await identify(c)
     if (!user) return c.json({ error: 'Sign in required.' }, 401)
+    if (!isSameOriginRequest(c.req.raw, appOrigin(c.req.raw, c.env)))
+      return c.json({ error: 'Cross-origin request refused.' }, 403)
     if (!c.env.DB) return c.json({ error: 'This app is still being set up.' }, 503)
     await ensureSchema(c.env.DB)
     c.set('user', user)
@@ -781,6 +964,8 @@ export function createApp(
   app.patch('/api/folders/:id', async (c) => {
     const user = await identify(c)
     if (!user) return c.json({ error: 'Sign in required.' }, 401)
+    if (!isSameOriginRequest(c.req.raw, appOrigin(c.req.raw, c.env)))
+      return c.json({ error: 'Cross-origin request refused.' }, 403)
     if (!c.env.DB) return c.json({ error: 'This app is still being set up.' }, 503)
     await ensureSchema(c.env.DB)
     c.set('user', user)
@@ -856,15 +1041,16 @@ export function createApp(
     const errors: string[] = []
 
     try {
-      // List files in the OneDrive root (or a specified folder)
-      const drivePath = body.path ? String(body.path) : '/me/drive/root/children'
+      // List files in the OneDrive root (or a validated child folder path)
+      const drivePath = isValidOneDrivePath(body.path)
+      if (!drivePath) return c.json({ error: 'Invalid OneDrive path.' }, 400)
       const listUrl = `https://graph.microsoft.com/v1.0${drivePath}`
       const listRes = await fetch(listUrl, {
         headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(10_000),
       })
       if (!listRes.ok) {
-        const errText = await listRes.text()
-        return c.json({ error: `OneDrive API error: ${listRes.status} ${errText}` }, 500)
+        return c.json({ error: `OneDrive API error (${listRes.status}).` }, 502)
       }
       const listData = await listRes.json() as { value?: { id: string; name: string; file?: { mimeType: string }; size?: number }[] }
       const files = listData.value || []
@@ -959,8 +1145,8 @@ export function createApp(
             .run()
 
           importedSongs.push(file.name)
-        } catch (fileErr) {
-          errors.push(`${file.name}: ${String(fileErr)}`)
+        } catch {
+          errors.push(`${file.name}: Failed to import file.`)
         }
       }
 
@@ -971,8 +1157,8 @@ export function createApp(
         errors: errors.length > 0 ? errors : undefined,
         totalFiles: files.length,
       })
-    } catch (e) {
-      return c.json({ error: `OneDrive import failed: ${String(e)}` }, 500)
+    } catch {
+      return c.json({ error: 'OneDrive import failed.' }, 500)
     }
   })
 
@@ -1008,7 +1194,7 @@ export function createApp(
       return c.json({ error: 'Microsoft token expired. Connect again.' }, 400)
 
     const accessToken = tokenRow.access_token
-    const maxPages = Math.min(Math.max(Number(body.maxPages) || 100, 1), 150)
+    const maxPages = Math.min(Math.max(Number(body.maxPages) || 25, 1), 25)
     const started = Date.now()
     const importedTitles: string[] = []
     const skipped: string[] = []
@@ -1049,7 +1235,17 @@ export function createApp(
           '@odata.nextLink'?: string
         }
         pages.push(...(data.value || []))
-        listUrl = data['@odata.nextLink']
+        const nextLink = data['@odata.nextLink']
+        if (nextLink) {
+          try {
+            const parsedNext = new URL(nextLink)
+            listUrl = parsedNext.origin === 'https://graph.microsoft.com' ? parsedNext.toString() : undefined
+          } catch {
+            listUrl = undefined
+          }
+        } else {
+          listUrl = undefined
+        }
       }
 
       for (const page of pages.slice(0, maxPages)) {
@@ -1057,10 +1253,17 @@ export function createApp(
         const rawTitle = page.title || 'OneNote page'
         const title = cleanOneNoteTitle(rawTitle)
         try {
-          const contentUrl = page.contentUrl ||
-            `https://graph.microsoft.com/v1.0/me/onenote/pages/${page.id}/content`
+          const fallbackUrl = `https://graph.microsoft.com/v1.0/me/onenote/pages/${encodeURIComponent(page.id)}/content`
+          let contentUrl = fallbackUrl
+          if (page.contentUrl) {
+            try {
+              const parsedContent = new URL(page.contentUrl)
+              if (parsedContent.origin === 'https://graph.microsoft.com') contentUrl = parsedContent.toString()
+            } catch {}
+          }
           const contentRes = await fetch(contentUrl, {
             headers: { Authorization: `Bearer ${accessToken}`, Accept: 'text/html' },
+            signal: AbortSignal.timeout(10_000),
           })
           if (!contentRes.ok) {
             errors.push(`${title}: page download failed (${contentRes.status})`)
@@ -1109,8 +1312,8 @@ export function createApp(
             )
             .run()
           importedTitles.push(title)
-        } catch (pageError) {
-          errors.push(`${title}: ${String(pageError)}`)
+        } catch {
+          errors.push(`${title}: Failed to import page.`)
         }
       }
 
@@ -1123,8 +1326,8 @@ export function createApp(
         totalPages: seenPages,
         elapsedMs: Date.now() - started,
       })
-    } catch (e) {
-      return c.json({ error: `OneNote import failed: ${String(e)}` }, 500)
+    } catch {
+      return c.json({ error: 'OneNote import failed.' }, 500)
     }
   })
 

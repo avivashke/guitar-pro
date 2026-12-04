@@ -1,4 +1,18 @@
-import { useEffect, useState, useRef, useCallback, type MouseEvent as ReactMouseEvent } from 'react'
+import {
+  useEffect,
+  useState,
+  useRef,
+  type FocusEvent as ReactFocusEvent,
+  type MouseEvent as ReactMouseEvent,
+} from 'react'
+import { AccessibilityWidget } from './AccessibilityWidget'
+import {
+  LegalComplianceModal,
+  PrivacyStorageBanner,
+  hasYoutubeConsent,
+  saveYoutubeConsent,
+  type LegalTab,
+} from './LegalCompliance'
 import { createRoot } from 'react-dom/client'
 if (typeof (Uint8Array.prototype as any).toHex !== 'function') {
   (Uint8Array.prototype as any).toHex = function (this: Uint8Array): string {
@@ -302,6 +316,36 @@ function ChordModal({ chord, onClose, lyrics }: LyricModalProps) {
   const [showTheory, setShowTheory] = useState(false)
   const playedStrings = v ? v.frets.flatMap((f, i) => (f === 'x' ? [] : [STRING_NAMES_LONG[i]])) : []
   const mutedStrings = v ? v.frets.flatMap((f, i) => (f === 'x' ? [STRING_NAMES_LONG[i]] : [])) : []
+  const modalRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null
+    const focusables = modalRef.current?.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+    )
+    focusables?.[0]?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        onClose()
+      } else if (e.key === 'Tab' && focusables && focusables.length > 0) {
+        const first = focusables[0]
+        const last = focusables[focusables.length - 1]
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault()
+          last.focus()
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault()
+          first.focus()
+        }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      prev?.focus()
+    }
+  }, [onClose])
 
   function playChordSound() {
     try {
@@ -314,10 +358,17 @@ function ChordModal({ chord, onClose, lyrics }: LyricModalProps) {
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={modalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="gp-chord-modal-title"
+        className="modal"
+        onClick={(e) => e.stopPropagation()}
+      >
         <header className="modal-header">
-          <h2>{chord}</h2>
-          <button className="quiet" onClick={onClose}>✕</button>
+          <h2 id="gp-chord-modal-title">{chord}</h2>
+          <button type="button" className="quiet" aria-label={`Close ${chord} diagram`} onClick={onClose}>✕</button>
         </header>
         <div className="modal-body">
           <div className="chord-modal-grid">
@@ -325,13 +376,13 @@ function ChordModal({ chord, onClose, lyrics }: LyricModalProps) {
               <ChordDiagram voicing={v ?? undefined} name={chord} />
               {voicings.length > 0 && (
                 <div className="voicing-nav">
-                  <button className="quiet" disabled={voicingIdx <= 0} onClick={() => setVoicingIdx((i) => Math.max(0, i - 1))}>◀</button>
+                  <button type="button" className="quiet" aria-label="Previous voicing" disabled={voicingIdx <= 0} onClick={() => setVoicingIdx((i) => Math.max(0, i - 1))}>◀</button>
                   <span>{voicingIdx + 1} / {voicings.length}</span>
-                  <button className="quiet" disabled={voicingIdx >= voicings.length - 1} onClick={() => setVoicingIdx((i) => Math.min(voicings.length - 1, i + 1))}>▶</button>
+                  <button type="button" className="quiet" aria-label="Next voicing" disabled={voicingIdx >= voicings.length - 1} onClick={() => setVoicingIdx((i) => Math.min(voicings.length - 1, i + 1))}>▶</button>
                 </div>
               )}
               {v && <div className="fret-label">base fret: {v.baseFret}</div>}
-              <button onClick={playChordSound}>🔊 Play</button>
+              <button type="button" onClick={playChordSound}>🔊 Play</button>
             </div>
             <div>
               <p><strong>Notes:</strong> {notes.join(' – ')}</p>
@@ -345,7 +396,7 @@ function ChordModal({ chord, onClose, lyrics }: LyricModalProps) {
               ) : (
                 <p><strong>No fingering data for this chord.</strong></p>
               )}
-              <button onClick={() => setShowTheory((s) => !s)}>
+              <button type="button" onClick={() => setShowTheory((s) => !s)} aria-expanded={showTheory}>
                 {showTheory ? 'Hide theory' : 'Expand theory & positions'}
               </button>
               {showTheory && (
@@ -358,7 +409,7 @@ function ChordModal({ chord, onClose, lyrics }: LyricModalProps) {
                     {lyrics.map((lyric, i) => (
                       <div key={i} className="lyric-item">
                         <span className="lyric-lang">{lyric.lang.toUpperCase()}</span>
-                        <pre className="lyric-text">{lyric.text}</pre>
+                        <pre className="lyric-text" dir="auto">{lyric.text}</pre>
                       </div>
                     ))}
                   </div>
@@ -369,7 +420,14 @@ function ChordModal({ chord, onClose, lyrics }: LyricModalProps) {
                   <h4>Other positions</h4>
                   <div className="positions">
                     {voicings.map((vv, i) => (
-                      <button key={i} className={i === voicingIdx ? 'active' : ''} onClick={() => setVoicingIdx(i)}>
+                      <button
+                        type="button"
+                        key={i}
+                        aria-label={`Select ${chord} voicing ${i + 1}`}
+                        aria-pressed={i === voicingIdx}
+                        className={i === voicingIdx ? 'active' : ''}
+                        onClick={() => setVoicingIdx(i)}
+                      >
                         <ChordDiagram voicing={vv} name={chord} />
                       </button>
                     ))}
@@ -391,7 +449,7 @@ function HoverChord({ chord, onChordClick, className }: { chord: string; onChord
   const v = voicings[0]
   // Fixed positioning clamped to the window keeps the diagram, its string labels and
   // the muted-string legend on screen even for chords at the very edge of the sheet.
-  function showTip(e: ReactMouseEvent<HTMLSpanElement>) {
+  function showTip(e: ReactMouseEvent<HTMLButtonElement> | ReactFocusEvent<HTMLButtonElement>) {
     const r = e.currentTarget.getBoundingClientRect()
     const half = 113
     const x = Math.min(Math.max(r.left + r.width / 2, half), window.innerWidth - half)
@@ -399,11 +457,18 @@ function HoverChord({ chord, onChordClick, className }: { chord: string; onChord
     setTip({ x, y: below ? r.bottom + 6 : r.top - 6, below })
   }
   return (
-    <span
-      className={className}
+    <button
+      type="button"
+      className={`chord-btn ${className}`}
+      aria-label={`Show fingering for ${chord}`}
       onClick={() => onChordClick(chord)}
       onMouseEnter={showTip}
       onMouseLeave={() => setTip(null)}
+      onFocus={showTip}
+      onBlur={() => setTip(null)}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') setTip(null)
+      }}
       style={{ position: 'relative', display: 'inline-block' }}
     >
       {chord}
@@ -417,7 +482,7 @@ function HoverChord({ chord, onChordClick, className }: { chord: string; onChord
           <span className="chord-hover-name">{chord}</span>
         </span>
       )}
-    </span>
+    </button>
   )
 }
 
@@ -438,7 +503,7 @@ function ChordSheet({ text, onChordClick }: { text: string; onChordClick: (c: st
               <div key={idx} className="sheet-line sheet-bars">
                 {segments.map((segment, i) =>
                   segment.chord ? (
-                    <HoverChord chord={segment.chord!} onChordClick={onChordClick} className="chord-inline" />
+                    <HoverChord key={i} chord={segment.chord!} onChordClick={onChordClick} className="chord-inline" />
                   ) : (
                     <span key={i}>{segment.text}</span>
                   ),
@@ -454,9 +519,15 @@ function ChordSheet({ text, onChordClick }: { text: string; onChordClick: (c: st
                 const chord = segment.chord
                 if (chord && !segment.text.trim()) {
                   return (
-                    <span key={i} className="chord-inline" onClick={() => onChordClick(chord)}>
+                    <button
+                      type="button"
+                      key={i}
+                      className="chord-btn chord-inline"
+                      aria-label={`Show fingering for ${chord}`}
+                      onClick={() => onChordClick(chord)}
+                    >
                       {chord}
-                    </span>
+                    </button>
                   )
                 }
                 return (
@@ -481,7 +552,7 @@ function ChordSheet({ text, onChordClick }: { text: string; onChordClick: (c: st
           return (
             <div key={idx} className="chord-line">
               {tokens.map((t, i) => (
-                <HoverChord chord={t} onChordClick={onChordClick} className="chord-token" />
+                <HoverChord key={i} chord={t} onChordClick={onChordClick} className="chord-token" />
               ))}
             </div>
           )
@@ -530,6 +601,10 @@ function App() {
   const [playerPlaying, setPlayerPlaying] = useState(false)
   const [playerTime, setPlayerTime] = useState(0)
   const playerRef = useRef<HTMLAudioElement | null>(null)
+
+  const [uploadRightsAck, setUploadRightsAck] = useState(false)
+  const [legalTab, setLegalTab] = useState<LegalTab | null>(null)
+  const [ytConsent, setYtConsent] = useState<boolean>(hasYoutubeConsent)
 
   const [installPrompt, setInstallPrompt] = useState<
     (Event & { prompt: () => Promise<void> }) | null
@@ -735,6 +810,11 @@ function App() {
       let text = ''
       const name = file.name.toLowerCase()
       setUploadRaw('')
+      if (file.size > 15 * 1024 * 1024) {
+        setUploadText('')
+        setError('הקובץ גדול מהמותר (מקסימום 15MB).')
+        return
+      }
       if (!isSupportedFile(file.name)) {
         setUploadText('')
         setError(unsupportedFileMessage(file.name))
@@ -749,8 +829,9 @@ function App() {
       } else if (name.endsWith('.pdf')) {
         const buf = await file.arrayBuffer()
         const pdf = await pdfjsLib.getDocument({ data: buf }).promise
+        const totalPages = Math.min(pdf.numPages, 25)
         const pages: string[] = []
-        for (let i = 1; i <= pdf.numPages; i++) {
+        for (let i = 1; i <= totalPages; i++) {
           const page = await pdf.getPage(i)
           const content = await page.getTextContent()
           const pageText = pdfItemsToText(content.items as any)
@@ -760,14 +841,17 @@ function App() {
           }
           // No text layer on this page: draw it and read the ink instead.
           const { renderPdfPageToCanvas, ocrCanvas } = await import('./ocr')
-          setProgress(`Scanned page ${i}/${pdf.numPages} — preparing`)
+          setProgress(`Scanned page ${i}/${totalPages} — preparing`)
           const canvas = await renderPdfPageToCanvas(page, 2)
           const items = await ocrCanvas(canvas, (label, ratio) => {
             setProgress(
-              `Scanned page ${i}/${pdf.numPages} — ${label} ${Math.round(ratio * 100)}%`,
+              `Scanned page ${i}/${totalPages} — ${label} ${Math.round(ratio * 100)}%`,
             )
           })
           pages.push(cleanOcrText(pdfItemsToText(items)))
+        }
+        if (pdf.numPages > 25) {
+          setError(`המסמך מכיל ${pdf.numPages} עמודים — עובדו 25 העמודים הראשונים בלבד מטעמי בטיחות.`)
         }
         // Headers and footers repeat on every page; they are not lyrics.
         text = mergePages(pages)
@@ -796,6 +880,10 @@ function App() {
   }
 
   async function makeSongFromUpload() {
+    if (!uploadRightsAck) {
+      setError('יש לאשר שימוש אישי הוגן / הרשאת זכויות יוצרים לפני שמירת השיר.')
+      return
+    }
     const body = normalizeChordSheet(uploadText)
     if (!body.trim()) return
     // Most sheets open with the song title; fall back to the file name.
@@ -890,43 +978,56 @@ function App() {
   const sheetBody = chordedLyrics ?? displayedBody
 
   return (
-    <main>
-      <header>
-        <span className="wordmark">🎸 Guitar Pro</span>
-        <nav className="nav">
-          {(['home','jazz','israeli','song','upload','library','tools','chords'] as const).map((v) => (
-            <button key={v} className={view === v ? 'active' : 'quiet'} onClick={() => setView(v)}>{v}</button>
-          ))}
-        </nav>
-        {installPrompt && (
-          <button
-            className="install-button"
-            onClick={() => {
-              void installPrompt.prompt()
-              setInstallPrompt(null)
-            }}
-          >
-            📲 Install app
-          </button>
-        )}
-        <div className="account">
-          {session?.mode === 'local' ? <span className="badge">Local preview</span> :
-            session?.mode === 'guest' ? <span className="badge">Guest mode</span> :
-            session?.user ? (
-              <>
-                <span>{session.user.name || session.user.email || 'Signed in'}</span>
-                <form method="post" action="/auth/freebuff/signout"><button className="quiet">Sign out</button></form>
-              </>
-            ) : session?.mode === 'freebuff' ? (
-              <a className="button" href="/auth/freebuff/signin?returnTo=%2F">Sign in</a>
-            ) : null}
-        </div>
-      </header>
+    <>
+      <a className="skip-link" href="#main-content">Skip to main content</a>
+      <div className="header-shell">
+        <header>
+          <span className="wordmark">🎸 Guitar Pro</span>
+          <nav className="nav" aria-label="Primary navigation">
+            {(['home','jazz','israeli','song','upload','library','tools','chords'] as const).map((v) => (
+              <button
+                type="button"
+                key={v}
+                className={view === v ? 'active' : 'quiet'}
+                aria-current={view === v ? 'page' : undefined}
+                onClick={() => setView(v)}
+              >
+                {v}
+              </button>
+            ))}
+          </nav>
+          {installPrompt && (
+            <button
+              type="button"
+              className="install-button"
+              onClick={() => {
+                void installPrompt.prompt()
+                setInstallPrompt(null)
+              }}
+            >
+              📲 Install app
+            </button>
+          )}
+          <div className="account">
+            {session?.mode === 'local' ? <span className="badge">Local preview</span> :
+              session?.mode === 'guest' ? <span className="badge">Guest mode</span> :
+              session?.user ? (
+                <>
+                  <span>{session.user.name || session.user.email || 'Signed in'}</span>
+                  <form method="post" action="/auth/freebuff/signout"><button type="submit" className="quiet">Sign out</button></form>
+                </>
+              ) : session?.mode === 'freebuff' ? (
+                <a className="button" href="/auth/freebuff/signin?returnTo=%2F">Sign in</a>
+              ) : null}
+          </div>
+        </header>
+      </div>
+      <main id="main-content" tabIndex={-1}>
 
       {session?.mode === 'local' && <p className="notice">Local preview mode. Publish to use Freebuff accounts.</p>}
       {session?.mode === 'guest' && <p className="notice">Guest mode — your songs are saved for this browser only.</p>}
       {session && !enabled && <p className="notice">{session.mode === 'setup' || !session.database ? 'App still being set up.' : 'Sign in to save songs.'}</p>}
-      {error && <p role="alert" className="error">{error}</p>}
+      {error && <p role="alert" className="error" lang="he" dir="auto">{error}</p>}
 
       {view === 'home' && (
         <div className="view">
@@ -1040,7 +1141,14 @@ function App() {
           </div>
           <div className="player-section">
             <h3>YouTube playlist — original & covers</h3>
-            <YouTubePlaylist song={currentSong} />
+            <YouTubePlaylist
+              song={currentSong}
+              ytConsent={ytConsent}
+              onGrantConsent={() => {
+                setYtConsent(true)
+                saveYoutubeConsent(true)
+              }}
+            />
           </div>
         </div>
       )}
@@ -1093,9 +1201,17 @@ function App() {
               <div className="upload-preview">
                 <ChordSheet text={uploadText} onChordClick={setChordModal} />
               </div>
+              <label className="toggle-control" dir="rtl" lang="he" style={{ marginTop: 12 }}>
+                <input
+                  type="checkbox"
+                  checked={uploadRightsAck}
+                  onChange={(e) => setUploadRightsAck(e.target.checked)}
+                />
+                אני מאשר/ת כי הקובץ מועלה ללימוד ותרגול אישי בלבד או שברשותי זכויות/רישיון מתאים (חוק זכות יוצרים, התשס&quot;ח–2007).
+              </label>
               <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button onClick={makeSongFromUpload}>Create song from this</button>
-                <button className="quiet" onClick={() => setEditSheet((open) => !open)}>
+                <button type="button" onClick={makeSongFromUpload} disabled={!uploadRightsAck}>Create song from this</button>
+                <button type="button" className="quiet" onClick={() => setEditSheet((open) => !open)}>
                   {editSheet ? 'Hide raw text' : 'Edit raw text'}
                 </button>
               </div>
@@ -1402,12 +1518,50 @@ function App() {
       )}
 
       {chordModal && <ChordModal chord={chordModal} onClose={() => setChordModal(null)} lyrics={currentSong?.lyrics} />}
-    </main>
+      </main>
+      <footer className="site-footer" dir="rtl" lang="he">
+        <span>Guitar Pro · © אביב אשכנזי · תאימות לדין הישראלי ות&quot;י 5568</span>
+        <div className="footer-links">
+          <button type="button" className="quiet" onClick={() => setLegalTab('a11y')}>הצהרת נגישות</button>
+          <button type="button" className="quiet" onClick={() => setLegalTab('privacy')}>מדיניות פרטיות וייצוא/מחיקת מידע</button>
+          <button type="button" className="quiet" onClick={() => setLegalTab('terms')}>תנאי שימוש וזכויות יוצרים</button>
+          <a href="mailto:avivashke95@gmail.com">פניות ונגישות</a>
+        </div>
+      </footer>
+      <AccessibilityWidget onOpenStatement={() => setLegalTab('a11y')} />
+      <PrivacyStorageBanner
+        ytConsent={ytConsent}
+        onYoutubeConsentChange={setYtConsent}
+        onOpenLegal={setLegalTab}
+      />
+      <LegalComplianceModal
+        tab={legalTab}
+        onTabChange={setLegalTab}
+        onClose={() => setLegalTab(null)}
+        ytConsent={ytConsent}
+        onYoutubeConsentChange={setYtConsent}
+        onDataCleared={() => {
+          setSongs([])
+          setFolders([])
+          setCurrentSong(null)
+          setView('home')
+          setProgress('כל הנתונים האישיים והספרייה נמחקו בהצלחה.')
+        }}
+      />
+    </>
   )
 }
 
 // Original recording plus covers by other players, played inside the app.
-function YouTubePlaylist({ song }: { song: Song }) {
+function YouTubePlaylist({
+  song,
+  ytConsent,
+  onGrantConsent,
+}: {
+  song: Song
+  ytConsent: boolean
+  onGrantConsent: () => void
+}) {
   const queryBase = [song.title, song.artist].filter(Boolean).join(' ')
   const [videos, setVideos] = useState<
     { id: string; title: string; channel: string; thumbnail: string }[]
@@ -1473,13 +1627,22 @@ function YouTubePlaylist({ song }: { song: Song }) {
   return (
     <div className="yt-playlist">
       {selected && (
-        <iframe
-          className="yt-frame"
-          src={`https://www.youtube-nocookie.com/embed/${selected}?rel=0`}
-          title={`${queryBase} — YouTube player`}
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-          allowFullScreen
-        />
+        ytConsent ? (
+          <iframe
+            className="yt-frame"
+            src={`https://www.youtube-nocookie.com/embed/${selected}?rel=0`}
+            title={`${queryBase} — YouTube player`}
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowFullScreen
+          />
+        ) : (
+          <div className="yt-consent-box" dir="rtl" lang="he">
+            <p className="muted" style={{ margin: 0 }}>
+              טעינת נגן <code>youtube-nocookie.com</code> מושעית עד להסכמתך להעברת בקשה לשרתי YouTube (תיקון 13).
+            </p>
+            <button type="button" onClick={onGrantConsent}>טען נגן YouTube בהסכמה</button>
+          </div>
+        )
       )}
       <ol className="yt-list">
         {videos.map((v, i) => (

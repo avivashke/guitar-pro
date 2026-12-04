@@ -277,8 +277,9 @@ export function mergePages(pages: string[]): string {
   }
 
   // "Song - Artist", a credit line or a URL is page furniture wherever it lands.
+  // Running headers/footers repeat across multiple pages, while preserving copyright notices and author attribution.
   const FURNITURE =
-    /\s[-–—|·]\s|https?:\/\/|www\.|©|^song\s*[:：]|^artist\s*[:：]|^by\s+/i
+    /\s[-–—|·]\s|https?:\/\/|www\.|^song\s*[:：]|^artist\s*[:：]/i
   const threshold = Math.max(2, Math.ceil(clean.length / 2))
 
   return clean
