@@ -6,6 +6,7 @@ import { getCookie, setCookie } from 'hono/cookie'
 import { appOrigin, currentUser, isLocalPreview, type Env } from './auth'
 import { ensureSchema, mapSong, type SongRow } from './db'
 import { cleanOneNoteTitle, looksLikeSongPage, oneNoteHtmlToText } from '../shared/onenote'
+import { parseUgResults } from '../shared/search'
 
 type AppContext = {
   Bindings: Env
@@ -274,21 +275,8 @@ export function createApp(
         signal: AbortSignal.timeout(10_000),
       })
       const html = (await res.text()).slice(0, MAX_FETCH_BYTES)
-      const results: { title: string; url: string; snippet: string }[] = []
-      const seen = new Set<string>()
-      const re = /&quot;song_name&quot;:&quot;([^&]+)&quot;[\s\S]*?&quot;artist_name&quot;:&quot;([^&]+)&quot;[\s\S]*?&quot;tab_url&quot;:&quot;(https:\/\/tabs\.ultimate-guitar\.com\/tab\/[^&]+)&quot;/g
-      for (const m of html.matchAll(re)) {
-        const song = m[1].trim()
-        const artist = m[2].trim()
-        const tabUrl = m[3].trim()
-        if (seen.has(tabUrl)) continue
-        seen.add(tabUrl)
-        // prefer chord tabs
-        if (!/chords/i.test(tabUrl)) continue
-        results.push({ title: `${song} - ${artist}`, url: tabUrl, snippet: '' })
-        if (results.length >= 20) break
-      }
-      return c.json({ results })
+      // Rated chord tabs first: the page mixes official "pro" rows, tabs and chords.
+      return c.json({ results: parseUgResults(html) })
     } catch {
       return c.json({ results: [], error: 'Search service is temporarily unavailable.' }, 502)
     }

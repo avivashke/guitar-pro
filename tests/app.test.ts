@@ -201,7 +201,8 @@ test('guest mode gives each browser its own library without an auth provider', a
       env,
     )
     const cookie = (response.headers.get('set-cookie') || '').split(';')[0]!
-    expect(cookie).toMatch(/^gp_guest=[0-9a-f-]{36}$/i)
+    // The value is the guest id plus its HMAC signature.
+    expect(cookie).toMatch(/^gp_guest=[0-9a-f-]{36}\.[0-9a-f]{64}$/i)
     expect(await response.json()).toMatchObject({ mode: 'guest', database: true })
     return cookie
   }

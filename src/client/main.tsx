@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useState,
   useRef,
   type FocusEvent as ReactFocusEvent,
@@ -31,6 +32,8 @@ import {
 import type { Song, Session } from '../shared/types'
 import { detectPitch, noteForFrequency } from '../shared/pitch'
 import { lyricsWithChords } from './align'
+import { activeOccurrence, buildTimeline, totalDuration } from './timeline'
+import { pickBestSheets } from './pick'
 import {
   ISRAELI_CATEGORIES,
   ISRAELI_SONGS,
@@ -41,6 +44,7 @@ import {
   playChord,
   playChordPattern,
   playMetronomeTick,
+  playPianoPattern,
   readLiveMeter,
   recordLive,
   renderLevels,
@@ -52,6 +56,7 @@ import {
   pdfItemsToText,
   isSectionLabel,
   isChordLine,
+  chordLineTokens,
   chordSegments,
   hasLyricText,
   htmlToText,
@@ -487,11 +492,23 @@ function HoverChord({ chord, onChordClick, className }: { chord: string; onChord
 }
 
 // ---------- Chord sheet renderer ----------
-function ChordSheet({ text, onChordClick }: { text: string; onChordClick: (c: string) => void }) {
-  // Render lines; detect chord lines vs lyric lines.
+function ChordSheet({ text, onChordClick, highlight }: { text: string; onChordClick: (c: string) => void; highlight?: number | null }) {
+  // Render lines; detect chord lines vs lyric lines. `occurrence` counts the chords
+  // in drawing order, the same order the play-along timeline uses, so the highlight
+  // lands on exactly one chord and its word.
   const lines = text.split('\n')
+  const sheetRef = useRef<HTMLDivElement | null>(null)
+  let occurrence = 0
+  useEffect(() => {
+    if (highlight == null || highlight < 0) return
+    const line = sheetRef.current?.querySelector('.is-active-line')
+    if (!line) return
+    const rect = line.getBoundingClientRect()
+    if (rect.top < 90 || rect.bottom > window.innerHeight - 90)
+      line.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [highlight])
   return (
-    <div className="chord-sheet">
+    <div className="chord-sheet" ref={sheetRef}>
       {lines.map((line, idx) => {
         // ChordPro inline [Am]
         if (line.includes('[')) {
@@ -499,61 +516,85 @@ function ChordSheet({ text, onChordClick }: { text: string; onChordClick: (c: st
           // Bars, intros and riff lines have chords but no words: keep them in one
           // flow so bar lines stay visible.
           if (!hasLyricText(segments)) {
+            const before = occurrence
+            const items = segments.map((segment, i) => {
+              if (!segment.chord) return <span key={i}>{segment.text}</span>
+              const active = occurrence++ === highlight
+              return (
+                <HoverChord
+                  key={i}
+                  chord={segment.chord!}
+                  onChordClick={onChordClick}
+                  className={active ? 'chord-inline chord-active' : 'chord-inline'}
+                />
+              )
+            })
+            const lineActive = highlight != null && highlight >= before && highlight < occurrence
             return (
-              <div key={idx} className="sheet-line sheet-bars">
-                {segments.map((segment, i) =>
-                  segment.chord ? (
-                    <HoverChord key={i} chord={segment.chord!} onChordClick={onChordClick} className="chord-inline" />
-                  ) : (
-                    <span key={i}>{segment.text}</span>
-                  ),
-                )}
+              <div key={idx} className={lineActive ? 'sheet-line sheet-bars is-active-line' : 'sheet-line sheet-bars'}>
+                {items}
               </div>
             )
           }
           // With lyrics, every chord is drawn above the exact character it applies
           // to, so it never lands in the middle of a word.
+          const before = occurrence
+          const items = segments.map((segment, i) => {
+            const chord = segment.chord
+            if (chord && !segment.text.trim()) {
+              const active = occurrence++ === highlight
+              return (
+                <button
+                  type="button"
+                  key={i}
+                  className={active ? 'chord-btn chord-inline chord-active' : 'chord-btn chord-inline'}
+                  aria-label={`Show fingering for ${chord}`}
+                  onClick={() => onChordClick(chord)}
+                >
+                  {chord}
+                </button>
+              )
+            }
+            const active = chord ? occurrence++ === highlight : false
+            return (
+              <span key={i} className="seg">
+                {chord && (
+                  <HoverChord
+                    chord={chord}
+                    onChordClick={onChordClick}
+                    className={active ? 'seg-chord chord-active' : 'seg-chord'}
+                  />
+                )}
+                <span className={active ? 'seg-text word-active' : 'seg-text'}>{segment.text}</span>
+              </span>
+            )
+          })
+          const lineActive = highlight != null && highlight >= before && highlight < occurrence
           return (
-            <div key={idx} className="sheet-line">
-              {segments.map((segment, i) => {
-                const chord = segment.chord
-                if (chord && !segment.text.trim()) {
-                  return (
-                    <button
-                      type="button"
-                      key={i}
-                      className="chord-btn chord-inline"
-                      aria-label={`Show fingering for ${chord}`}
-                      onClick={() => onChordClick(chord)}
-                    >
-                      {chord}
-                    </button>
-                  )
-                }
-                return (
-                  <span key={i} className="seg">
-                    {chord && (
-                      <HoverChord chord={chord} onChordClick={onChordClick} className="seg-chord" />
-                    )}
-                    <span className="seg-text">{segment.text}</span>
-                  </span>
-                )
-              })}
+            <div key={idx} className={lineActive ? 'sheet-line is-active-line' : 'sheet-line'}>
+              {items}
             </div>
           )
         }
         // detect chord-only line
         if (isChordLine(line)) {
-          const tokens = line
-            .trim()
-            .split(/\s+/)
-            .map((t) => t.replace(/^[|:]+|[|:]+$/g, ''))
-            .filter((t) => t && t !== '|')
+          const tokens = chordLineTokens(line)
+          const before = occurrence
+          const items = tokens.map((token) => {
+            const active = occurrence++ === highlight
+            return (
+              <HoverChord
+                key={`${token}-${occurrence}`}
+                chord={token}
+                onChordClick={onChordClick}
+                className={active ? 'chord-token chord-active' : 'chord-token'}
+              />
+            )
+          })
+          const lineActive = highlight != null && highlight >= before && highlight < occurrence
           return (
-            <div key={idx} className="chord-line">
-              {tokens.map((t, i) => (
-                <HoverChord key={i} chord={t} onChordClick={onChordClick} className="chord-token" />
-              ))}
+            <div key={idx} className={lineActive ? 'chord-line is-active-line' : 'chord-line'}>
+              {items}
             </div>
           )
         }
@@ -586,6 +627,7 @@ function App() {
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState('')
   const [chordModal, setChordModal] = useState<string | null>(null)
+  const [activeChord, setActiveChord] = useState<number | null>(null)
   const [jazzQuery, setJazzQuery] = useState('')
   const [jazzCategory, setJazzCategory] = useState<JazzCategory | 'all'>('all')
   const [israeliQuery, setIsraeliQuery] = useState('')
@@ -651,11 +693,55 @@ function App() {
     }
   }
 
-  async function importFromUrl(url: string) {
+  // Read several online versions of the same song and open the fullest one: real
+  // sheets with sections and words beat one-riff pages that also call themselves
+  // "chords".
+  async function importBestVersion() {
+    if (!searchResults.length) return
+    setBusy(true)
+    setError('')
+    setProgress('Comparing the online versions…')
+    try {
+      const candidates = searchResults.slice(0, 5)
+      const pages = await Promise.all(
+        candidates.map(async (result) => {
+          try {
+            const page = await request<{ title: string; text: string }>(
+              `/api/fetch-page?url=${encodeURIComponent(result.url)}`,
+            )
+            const text = page.text
+              .replace(/\[ch\]([^\]]+)\[\/ch\]/gi, '[$1]')
+              .replace(/\[tab\]/gi, '')
+              .replace(/\[\/tab\]/gi, '')
+              .replace(/\r\n/g, '\n')
+            return { url: result.url, title: result.title || page.title, text }
+          } catch {
+            return null
+          }
+        }),
+      )
+      const picked = pickBestSheets(pages.filter(Boolean) as { url: string; title: string; text: string }[])
+      if (!picked) {
+        setError('Could not read the online versions of this song.')
+        return
+      }
+      await importFromUrl(picked.best.url, {
+        title: picked.best.title ?? '',
+        text: picked.best.text,
+      })
+    } finally {
+      setBusy(false)
+      setProgress('')
+    }
+  }
+
+  async function importFromUrl(url: string, provided?: { title: string; text: string }) {
     setBusy(true)
     setError('')
     try {
-      const r = await request<{ title: string; text: string }>(`/api/fetch-page?url=${encodeURIComponent(url)}`)
+      const r =
+        provided ??
+        (await request<{ title: string; text: string }>(`/api/fetch-page?url=${encodeURIComponent(url)}`))
       let text = r.text
       // Normalize Ultimate Guitar chord markup into ChordPro inline chords
       text = text.replace(/\[ch\]([^\]]+)\[\/ch\]/gi, '[$1]')
@@ -1040,6 +1126,17 @@ function App() {
             <input ref={searchInputRef} value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="e.g. Let It Be Beatles" onKeyDown={(e) => e.key === 'Enter' && doSearch()} />
             <button onClick={() => doSearch()} disabled={searching}>{searching ? 'Searching…' : 'Search'}</button>
           </div>
+          {searchResults.length > 0 && (
+            <div className="best-version">
+              <button onClick={() => void importBestVersion()} disabled={busy || searching}>
+                Open the best version found
+              </button>
+              <span className="muted">
+                Reads the top results and picks the fullest sheet — sections, words and
+                all the changes.
+              </span>
+            </div>
+          )}
           <ul className="results">
             {searchResults.map((r, i) => (
               <li key={i}>
@@ -1081,7 +1178,7 @@ function App() {
             <label>Capo <input type="number" value={capo} onChange={(e) => setCapo(Number(e.target.value) || 0)} /></label>
             <label>Transpose <input type="number" value={transpose} onChange={(e) => setTranspose(Number(e.target.value) || 0)} /></label>
           </div>
-          <ChordSheet text={sheetBody} onChordClick={setChordModal} />
+          <ChordSheet text={sheetBody} onChordClick={setChordModal} highlight={activeChord} />
           <section className="song-lyrics">
             <div className="lyrics-head">
               <h3>Lyrics</h3>
@@ -1137,7 +1234,16 @@ function App() {
           </div>
           <div className="player-section">
             <h3>Play-along</h3>
-            <PlayAlong song={currentSong} />
+            <PlayAlong
+              song={currentSong}
+              text={sheetBody}
+              onActiveChord={setActiveChord}
+              ytConsent={ytConsent}
+              onGrantConsent={() => {
+                setYtConsent(true)
+                saveYoutubeConsent(true)
+              }}
+            />
           </div>
           <div className="player-section">
             <h3>YouTube playlist — original & covers</h3>
@@ -1148,6 +1254,9 @@ function App() {
                 setYtConsent(true)
                 saveYoutubeConsent(true)
               }}
+              onPick={(id) =>
+                setCurrentSong((cur) => (cur ? { ...cur, youtubeId: id } : cur))
+              }
             />
           </div>
         </div>
@@ -1557,12 +1666,18 @@ function YouTubePlaylist({
   song,
   ytConsent,
   onGrantConsent,
+  onPick,
 }: {
   song: Song
   ytConsent: boolean
   onGrantConsent: () => void
+  onPick: (id: string) => void
 }) {
   const queryBase = [song.title, song.artist].filter(Boolean).join(' ')
+  const onPickRef = useRef(onPick)
+  useEffect(() => {
+    onPickRef.current = onPick
+  })
   const [videos, setVideos] = useState<
     { id: string; title: string; channel: string; thumbnail: string }[]
   >([])
@@ -1608,6 +1723,15 @@ function YouTubePlaylist({
       setVideos(found.slice(0, 12))
       setSelected(found[0]?.id ?? null)
       setLoading(false)
+      // The first result is almost always the original recording: use it for the
+      // synced play-along so the song starts with real audio, without a click.
+      const first = found[0]
+      if (!song.youtubeId && first) {
+        const words = song.title.toLowerCase().split(/\s+/).filter((w) => w.length > 2)
+        const title = first.title.toLowerCase()
+        if (!words.length || words.some((w) => title.includes(w)))
+          onPickRef.current(first.id)
+      }
     }
     void load()
     return () => {
@@ -1657,6 +1781,16 @@ function YouTubePlaylist({
                 <span className="yt-channel">{v.channel}</span>
               </span>
             </button>
+            {song.youtubeId !== v.id && (
+              <button
+                className="yt-use"
+                onClick={() => onPickRef.current(v.id)}
+                title="Play along with this recording"
+              >
+                Use for play-along
+              </button>
+            )}
+            {song.youtubeId === v.id && <span className="yt-in-use">Play-along audio</span>}
           </li>
         ))}
       </ol>
@@ -1864,27 +1998,46 @@ function SongMetronome({
   )
 }
 
-function PlayAlong({ song }: { song: Song }) {
-  const chords = chordSequence(song.body || '')
+function PlayAlong({
+  song,
+  text,
+  onActiveChord,
+  ytConsent,
+  onGrantConsent,
+}: {
+  song: Song
+  text: string
+  onActiveChord: (occurrence: number | null) => void
+  ytConsent: boolean
+  onGrantConsent: () => void
+}) {
   const bpm = song.bpm && song.bpm > 0 ? song.bpm : 120
+  const timeline = useMemo(() => buildTimeline(text || song.body || '', bpm), [text, song.body, bpm])
+  const duration = totalDuration(timeline)
+  const [mode, setMode] = useState<'youtube' | 'piano'>(song.youtubeId ? 'youtube' : 'piano')
   const [playing, setPlaying] = useState(false)
-  const [index, setIndex] = useState(0)
-  const [volume, setVolume] = useState(0.9)
-  const [clickOn, setClickOn] = useState(false)
-  const indexRef = useRef(0)
-  const volumeRef = useRef(0.9)
-  const clickRef = useRef(false)
+  const [elapsed, setElapsed] = useState(0)
+  const [volume, setVolume] = useState(0.85)
+  const [offset, setOffset] = useState(0)
+  const [ytReady, setYtReady] = useState(false)
+  const volumeRef = useRef(volume)
+  const ytHostRef = useRef<HTMLDivElement | null>(null)
+  const playerRef = useRef<any>(null)
   const timerRef = useRef<number | null>(null)
   const audioCtxRef = useRef<AudioContext | null>(null)
-  const intervalMs = (60000 / bpm) * 2 // two beats per chord
 
   useEffect(() => {
     volumeRef.current = volume
   }, [volume])
 
+  // A new song, or the same song with a different tempo, starts from the beginning.
   useEffect(() => {
-    clickRef.current = clickOn
-  }, [clickOn])
+    setMode(song.youtubeId ? 'youtube' : 'piano')
+    setElapsed(0)
+    setPlaying(false)
+    onActiveChord(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [song.id, song.youtubeId])
 
   useEffect(() => {
     return () => {
@@ -1893,40 +2046,125 @@ function PlayAlong({ song }: { song: Song }) {
     }
   }, [])
 
-  function playStep(ctx: AudioContext, chord: string) {
-    // The timeline plays the chord as a down/up strum pattern with a bass note; the
-    // metronome click is an optional extra instead of the whole sound.
-    playChordPattern(ctx, chord, ctx.currentTime, volumeRef.current, {
-      intervalMs,
-      click: clickRef.current,
-    })
+  // The accompaniment: calm piano, scheduled just ahead of the clock. Each chord
+  // gets its own start time from the timeline, so the piano, the progress bar and
+  // the highlight on the sheet all follow the same clock.
+  function startPiano() {
+    const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
+    void ctx.resume()
+    audioCtxRef.current = ctx
+    const startAt = ctx.currentTime + 0.12
+    let scheduled = 0
+    const style = bpm < 76 ? 'ballad' : bpm > 132 ? 'jazz' : 'pop'
+    timerRef.current = window.setInterval(() => {
+      const nowMs = (ctx.currentTime - startAt) * 1000
+      while (
+        scheduled < timeline.length &&
+        timeline[scheduled].startMs < nowMs + 450
+      ) {
+        const item = timeline[scheduled]
+        playPianoPattern(ctx, item.chord, startAt + item.startMs / 1000, volumeRef.current, {
+          intervalMs: item.durationMs,
+          style,
+        })
+        scheduled++
+      }
+      setElapsed(Math.max(0, nowMs))
+      const active = activeOccurrence(timeline, nowMs)
+      onActiveChord(active >= 0 ? active : null)
+      if (nowMs >= duration + 600) stop()
+    }, 90)
+    setPlaying(true)
   }
 
-  function start() {
-    setPlaying(true)
-    indexRef.current = 0
-    setIndex(0)
-    if (timerRef.current) window.clearInterval(timerRef.current)
-    try {
-      const ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
-      void ctx.resume()
-      audioCtxRef.current = ctx
-      if (chords[0]) playStep(ctx, chords[0])
-    } catch {}
-    timerRef.current = window.setInterval(() => {
-      indexRef.current = chords.length ? (indexRef.current + 1) % chords.length : 0
-      setIndex(indexRef.current)
-      const ctx = audioCtxRef.current
-      if (ctx && chords[indexRef.current]) playStep(ctx, chords[indexRef.current])
-    }, intervalMs)
-  }
   function stop() {
     setPlaying(false)
-    if (timerRef.current) { window.clearInterval(timerRef.current); timerRef.current = null }
-    audioCtxRef.current?.close(); audioCtxRef.current = null
+    if (timerRef.current) {
+      window.clearInterval(timerRef.current)
+      timerRef.current = null
+    }
+    audioCtxRef.current?.close()
+    audioCtxRef.current = null
+    // Pausing the play-along pauses the recording too, so the highlight and the
+    // audio never drift apart while stopped.
+    try {
+      playerRef.current?.pauseVideo?.()
+    } catch {}
+    onActiveChord(null)
   }
 
-  if (chords.length === 0) {
+  function restart() {
+    stop()
+    setElapsed(0)
+    if (mode === 'youtube') {
+      const player = playerRef.current
+      try {
+        player?.seekTo?.(0, true)
+        player?.playVideo?.()
+        setPlaying(true)
+      } catch {}
+    } else {
+      startPiano()
+    }
+  }
+
+  // YouTube: the recording is played by the embedded player (the audio stays on
+  // YouTube); the app follows its clock to highlight the chord and word on screen.
+  useEffect(() => {
+    // Nothing is requested from YouTube until the listener agrees to it.
+    if (mode !== 'youtube' || !song.youtubeId || !ytConsent) return
+    let cancelled = false
+    const create = () => {
+      const YT = (window as any).YT
+      if (!YT?.Player || cancelled || !ytHostRef.current) return
+      try {
+        playerRef.current?.destroy?.()
+        playerRef.current = new YT.Player(ytHostRef.current, {
+          videoId: song.youtubeId,
+          playerVars: { rel: 0, modestbranding: 1, playsinline: 1, origin: location.origin },
+          events: {
+            onReady: () => {
+              if (!cancelled) setYtReady(true)
+            },
+            onStateChange: (event: { data: number }) => setPlaying(event.data === 1),
+          },
+        })
+      } catch {}
+    }
+    if ((window as any).YT?.Player) create()
+    else {
+      ;(window as any).onYouTubeIframeAPIReady = create
+      if (!document.getElementById('yt-iframe-api')) {
+        const script = document.createElement('script')
+        script.id = 'yt-iframe-api'
+        script.src = 'https://www.youtube.com/iframe_api'
+        document.head.appendChild(script)
+      }
+    }
+    return () => {
+      cancelled = true
+      try {
+        playerRef.current?.destroy?.()
+      } catch {}
+      playerRef.current = null
+      setYtReady(false)
+    }
+  }, [mode, song.youtubeId, ytConsent])
+
+  useEffect(() => {
+    if (mode !== 'youtube' || !ytReady) return
+    const id = window.setInterval(() => {
+      const player = playerRef.current
+      if (!player?.getCurrentTime) return
+      const videoMs = Math.max(0, (player.getCurrentTime() - offset) * 1000)
+      setElapsed(Math.min(videoMs, duration || videoMs))
+      const active = activeOccurrence(timeline, videoMs)
+      onActiveChord(active >= 0 ? active : null)
+    }, 200)
+    return () => window.clearInterval(id)
+  }, [mode, ytReady, offset, timeline, duration, onActiveChord])
+
+  if (!timeline.length) {
     return (
       <div className="player">
         {song.audioUrl && <audio src={song.audioUrl} controls />}
@@ -1935,42 +2173,134 @@ function PlayAlong({ song }: { song: Song }) {
     )
   }
 
+  const active = activeOccurrence(timeline, elapsed)
+  const current = timeline[active >= 0 ? active : 0]
+  const percent = duration ? Math.min(100, (elapsed / duration) * 100) : 0
+  const seconds = (ms: number) => {
+    const total = Math.max(0, Math.round(ms / 1000))
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
+  }
+
   return (
     <div className="player">
       {song.audioUrl && <audio src={song.audioUrl} controls />}
+      {song.youtubeId && (
+        <div className="playalong-modes">
+          <button
+            className={mode === 'youtube' ? 'mode active' : 'mode'}
+            onClick={() => {
+              stop()
+              setElapsed(0)
+              setMode('youtube')
+            }}
+          >
+            Play along with the recording
+          </button>
+          <button
+            className={mode === 'piano' ? 'mode active' : 'mode'}
+            onClick={() => {
+              stop()
+              setElapsed(0)
+              setMode('piano')
+            }}
+          >
+            Piano accompaniment
+          </button>
+        </div>
+      )}
+      {mode === 'youtube' && song.youtubeId && !ytConsent && (
+        <div className="yt-consent-box" dir="rtl" lang="he">
+          <p className="muted" style={{ margin: 0 }}>
+            טעינת הנגן מ־YouTube מושעת עד להסכמתך להעברת בקשה לשרתי YouTube.
+          </p>
+          <button type="button" onClick={onGrantConsent}>
+            טען נגן YouTube בהסכמה
+          </button>
+        </div>
+      )}
+      {mode === 'youtube' && song.youtubeId && ytConsent && (
+        <div className="yt-sync">
+          <div className="yt-sync-frame">
+            <div key={song.youtubeId} ref={ytHostRef} />
+          </div>
+          <label className="offset-control">
+            Song starts at
+            <input
+              type="number"
+              min={0}
+              step={1}
+              value={offset}
+              onChange={(e) => setOffset(Math.max(0, Number(e.target.value) || 0))}
+              aria-label="Seconds into the video where the first chord starts"
+            />
+            s into the video
+          </label>
+          {!ytReady && <p className="muted">Loading the recording…</p>}
+        </div>
+      )}
       <div className="playalong-controls">
-        <button onClick={playing ? stop : start}>{playing ? 'Stop' : 'Play chord timeline'}</button>
-        <label className="volume-control">
-          Volume
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={volume}
-            onChange={(e) => setVolume(Number(e.target.value))}
-            aria-label="Play-along volume"
-          />
-        </label>
-        <label className="toggle-control">
-          <input
-            type="checkbox"
-            checked={clickOn}
-            onChange={(e) => setClickOn(e.target.checked)}
-          />
-          Metronome click
-        </label>
-        <span className="muted">BPM {bpm} · {chords.length} chords</span>
+        <button
+          onClick={() => {
+            if (playing) stop()
+            else if (mode === 'youtube') {
+              try {
+                playerRef.current?.playVideo?.()
+                setPlaying(true)
+              } catch {}
+            } else startPiano()
+          }}
+        >
+          {playing ? 'Pause' : 'Play'}
+        </button>
+        <button className="quiet" onClick={restart}>
+          Restart
+        </button>
+        {mode === 'piano' && (
+          <label className="volume-control">
+            Volume
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={volume}
+              onChange={(e) => setVolume(Number(e.target.value))}
+              aria-label="Play-along volume"
+            />
+          </label>
+        )}
+        <span className="muted">
+          BPM {bpm} · {timeline.length} chords · {seconds(elapsed)} / {seconds(duration)}
+        </span>
+      </div>
+      <div
+        className="playalong-progress"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(duration / 1000)}
+        aria-valuenow={Math.round(elapsed / 1000)}
+        aria-label="Play-along progress"
+      >
+        <span className="playalong-fill" style={{ width: `${percent}%` }} />
       </div>
       <div className="playalong-current">
-        <span className="big-chord">{chords[index]}</span>
+        <span className="big-chord">{current.chord}</span>
+        {current.word && <span className="playalong-word">{current.word}</span>}
       </div>
       <div className="playalong-timeline">
-        {chords.map((c, i) => (
-          <span key={i} className={i === index ? 'tl-chord active' : 'tl-chord'}>{c}</span>
+        {timeline.map((item) => (
+          <span
+            key={item.occurrence}
+            className={item.occurrence === active ? 'tl-chord active' : 'tl-chord'}
+          >
+            {item.chord}
+          </span>
         ))}
       </div>
-      <p className="muted">Chords advance every {(intervalMs/1000).toFixed(1)}s. Click a chord in the sheet for fingering.</p>
+      <p className="muted">
+        The chord and its word are highlighted in the sheet as the song plays. Click a
+        chord in the sheet for fingering.
+      </p>
     </div>
   )
 }

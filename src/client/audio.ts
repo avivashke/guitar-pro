@@ -502,3 +502,183 @@ export async function renderProgression(
     })),
   }
 }
+
+// ---------- Piano voice ----------
+// The accompaniment used when a song has no recording to follow. It is deliberately
+// soft: additive piano-like partials with a long decay, a gentle low-pass and a short
+// room reverb, so the chords sit under the voice instead of strumming over it.
+
+const pianoNotes = new WeakMap<BaseAudioContext, Map<string, AudioBuffer>>()
+const pianoBuses = new WeakMap<BaseAudioContext, GainNode>()
+const pianoRooms = new WeakMap<BaseAudioContext, AudioBuffer>()
+
+function pianoBuffer(ctx: BaseAudioContext, freq: number, seconds: number): AudioBuffer {
+  // 22.05 kHz is plenty for a soft piano under a 3.8 kHz low-pass, and it halves the
+  // generation cost; the browser resamples it to the output rate.
+  const rate = Math.min(22050, ctx.sampleRate)
+  let cache = pianoNotes.get(ctx)
+  if (!cache) {
+    cache = new Map()
+    pianoNotes.set(ctx, cache)
+  }
+  const key = `${Math.round(freq * 10)}:${seconds.toFixed(2)}`
+  const hit = cache.get(key)
+  if (hit) return hit
+
+  const length = Math.max(1, Math.ceil(rate * seconds))
+  const buffer = ctx.createBuffer(1, length, rate)
+  const data = buffer.getChannelData(0)
+  // Partials of a piano string, quiet and slightly stretched (inharmonic), each with
+  // its own faster decay: the upper partials die away first, as on a real string.
+  const partials = [
+    { n: 1, gain: 1, decay: 1.15 },
+    { n: 2, gain: 0.4, decay: 0.85 },
+    { n: 3, gain: 0.16, decay: 0.6 },
+    { n: 4, gain: 0.09, decay: 0.45 },
+    { n: 5, gain: 0.05, decay: 0.34 },
+    { n: 6, gain: 0.03, decay: 0.26 },
+  ]
+  const attack = Math.floor(rate * 0.008)
+  const fade = Math.floor(rate * 0.06)
+  for (const partial of partials) {
+    const omega = 2 * Math.PI * freq * partial.n * (1 + 0.00035 * partial.n * partial.n)
+    for (let i = 0; i < length; i++) {
+      const t = i / rate
+      const env = partial.gain * Math.exp(-t / partial.decay)
+      const rise = i < attack ? i / attack : 1
+      const tail = i > length - fade ? (length - i) / fade : 1
+      data[i] += env * rise * tail * Math.sin(omega * t)
+    }
+  }
+  let peak = 0
+  for (let i = 0; i < length; i++) peak = Math.max(peak, Math.abs(data[i]))
+  const norm = peak > 0 ? 0.7 / peak : 1
+  for (let i = 0; i < length; i++) data[i] *= norm
+  cache.set(key, buffer)
+  return buffer
+}
+
+// A short, dark room. Generated once per context so the piano has air without a
+// separate impulse file.
+function pianoRoom(ctx: BaseAudioContext): AudioBuffer {
+  const cached = pianoRooms.get(ctx)
+  if (cached) return cached
+  const rate = ctx.sampleRate
+  const length = Math.ceil(rate * 1.5)
+  const buffer = ctx.createBuffer(2, length, rate)
+  for (let channel = 0; channel < 2; channel++) {
+    const data = buffer.getChannelData(channel)
+    for (let i = 0; i < length; i++) {
+      const t = i / rate
+      const noise = Math.random() * 2 - 1
+      data[i] = noise * Math.exp(-t / 0.42) * 0.5
+    }
+  }
+  pianoRooms.set(ctx, buffer)
+  return buffer
+}
+
+function pianoBus(ctx: BaseAudioContext, volume: number): GainNode {
+  const master = createMasterChain(ctx, volume)
+  const existing = pianoBuses.get(ctx)
+  if (existing) return existing
+  const input = ctx.createGain()
+  const lowpass = ctx.createBiquadFilter()
+  lowpass.type = 'lowpass'
+  lowpass.frequency.value = 3800
+  lowpass.Q.value = 0.4
+  const dry = ctx.createGain()
+  dry.gain.value = 0.82
+  const wet = ctx.createGain()
+  wet.gain.value = 0.22
+  const verb = ctx.createConvolver()
+  verb.buffer = pianoRoom(ctx)
+  input.connect(lowpass)
+  lowpass.connect(dry).connect(master)
+  lowpass.connect(verb).connect(wet).connect(master)
+  pianoBuses.set(ctx, input)
+  return input
+}
+
+function schedulePianoNote(
+  ctx: BaseAudioContext,
+  bus: AudioNode,
+  midi: number,
+  when: number,
+  level: number,
+  seconds: number,
+): void {
+  const freq = 440 * Math.pow(2, (midi - 69) / 12)
+  const src = ctx.createBufferSource()
+  src.buffer = pianoBuffer(ctx, freq, seconds)
+  const gain = ctx.createGain()
+  gain.gain.setValueAtTime(0.0001, when)
+  gain.gain.exponentialRampToValueAtTime(level, when + 0.012)
+  gain.gain.exponentialRampToValueAtTime(0.0001, when + seconds)
+  src.connect(gain).connect(bus)
+  src.start(when)
+  src.stop(when + seconds + 0.05)
+}
+
+// One piano chord: a soft bass note and a rolled voicing. `spread` is the delay
+// between adjacent notes, which is what makes it sound played rather than triggered.
+export function schedulePianoChord(
+  ctx: BaseAudioContext,
+  bus: AudioNode,
+  chord: string,
+  when: number,
+  opts: { level?: number; seconds?: number; spread?: number; bass?: boolean } = {},
+): void {
+  const midis = chordMidiNotes(chord)
+  if (!midis.length) return
+  const level = opts.level ?? 0.5
+  const seconds = opts.seconds ?? 2.4
+  const spread = opts.spread ?? 0.035
+  midis.forEach((midi, i) => {
+    schedulePianoNote(ctx, bus, midi, when + i * spread, level, seconds)
+  })
+  if (opts.bass !== false) {
+    const bass = Math.max(36, midis[0] - 12)
+    schedulePianoNote(ctx, bus, bass, when, level * 0.5, seconds + 0.4)
+  }
+}
+
+// The accompaniment for a song without a recording: a rolled chord per change, with
+// a second, softer touch halfway through longer chords. Slow songs get a wide roll
+// and no repeat; faster ones get a light re-attack to keep the pulse.
+export function playPianoPattern(
+  ctx: BaseAudioContext,
+  chord: string,
+  when = ctx.currentTime,
+  volume = 0.9,
+  opts: { intervalMs?: number; style?: 'ballad' | 'pop' | 'jazz' } = {},
+): void {
+  const bus = pianoBus(ctx, volume)
+  const interval = (opts.intervalMs ?? 2000) / 1000
+  const style = opts.style ?? (interval > 2.4 ? 'ballad' : 'pop')
+  const seconds = Math.min(4.2, Math.max(1.8, interval * 1.5))
+  const spread = style === 'ballad' ? 0.085 : 0.04
+  schedulePianoChord(ctx, bus, chord, when, {
+    level: 0.5,
+    seconds,
+    spread,
+  })
+  if (style !== 'ballad') {
+    const second = style === 'jazz' ? interval * 0.66 : interval * 0.5
+    schedulePianoChord(ctx, bus, chord, when + second, {
+      level: 0.24,
+      seconds: Math.max(1.2, seconds - second),
+      spread,
+      bass: false,
+    })
+  }
+}
+
+export function playPianoChord(
+  ctx: BaseAudioContext,
+  chord: string,
+  when = ctx.currentTime,
+  volume = 0.9,
+): void {
+  schedulePianoChord(ctx, pianoBus(ctx, volume), chord, when, { level: 0.5 })
+}

@@ -125,6 +125,17 @@ export function chordTokensIn(line: string): { text: string; col: number }[] {
 const TAB_STAFF = /^(?:[eEaAdDgGbB]\s*[|:]|[|:]\s*-{2,}|-{3,})/
 
 /** A line made only of chord symbols (bar lines, dots and slashes allowed). */
+// The chords drawn for a plain (non-ChordPro) chord row. The sheet renderer and the
+// play-along timeline both use this, so a chord's position in the timeline always
+// matches the chord drawn on screen.
+export function chordLineTokens(line: string): string[] {
+  return line
+    .trim()
+    .split(/\s+/)
+    .map((token) => token.replace(/^[|:]+|[|:]+$/g, ''))
+    .filter((token) => token && token !== '|')
+}
+
 export function isChordLine(line: string): boolean {
   const trimmed = line.trim()
   if (!trimmed || trimmed.includes('[') || TAB_STAFF.test(trimmed)) return false
