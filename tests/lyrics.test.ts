@@ -64,10 +64,10 @@ test('a song missing from lyrics.ovh still gets its words from LRCLIB, unasked',
   expect(body.lyrics?.text).toContain('Today is gonna be the day')
   expect(body.lyrics?.lang).toBe('en')
   expect(body.source).toBe('lrclib.net')
-  expect(log.some((url) => url.includes('api.lyrics.ovh'))).toBe(true)
+  expect(log.some((url) => url.includes('api.lyrics.ovh'))).toBe(false)
 })
 
-test('lyrics.ovh is preferred when it has the song, so LRCLIB is never asked', async () => {
+test('lyrics.ovh is used when LRCLIB has no match', async () => {
   const log = mockFetch((url) => {
     if (url.startsWith('https://api.lyrics.ovh/v1/')) {
       return json({ lyrics: 'Is this the real life?\r\nIs this just fantasy?\r\n' })
@@ -78,7 +78,7 @@ test('lyrics.ovh is preferred when it has the song, so LRCLIB is never asked', a
   const body = (await (await ask('Bohemian Rhapsody', 'Queen')).json()) as Body
   expect(body.lyrics?.text).toBe('Is this the real life?\nIs this just fantasy?')
   expect(body.source).toBe('lyrics.ovh')
-  expect(log.some((url) => url.includes('lrclib.net'))).toBe(false)
+  expect(log.some((url) => url.includes('lrclib.net'))).toBe(true)
 })
 
 test('the requested artist wins over a cover that shares the title', async () => {

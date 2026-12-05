@@ -190,6 +190,16 @@ async function lyricsFromLrclib(
 }
 
 async function findLyrics(title: string, artist = ''): Promise<LyricsHit | null> {
+  // LRCLIB verifies the track title (so a wrong song that merely shares words
+  // cannot slip through), so it is tried first; lyrics.ovh is the fallback for
+  // songs LRCLIB lacks (e.g. instrumentals or obscure titles).
+  const fromLrclib = await lyricsFromLrclib(title, artist)
+  if (fromLrclib) {
+    const versions = lyricVersions([fromLrclib.text, ...fromLrclib.all.map((hit) => hit.text)])
+    if (versions.length)
+      return { versions, artist: fromLrclib.artist || artist, source: 'lrclib.net' }
+  }
+
   const fromOvh = await lyricsFromOvh(artist, title)
   if (fromOvh)
     return {
@@ -197,13 +207,6 @@ async function findLyrics(title: string, artist = ''): Promise<LyricsHit | null>
       artist,
       source: 'lyrics.ovh',
     }
-
-  const fromLrclib = await lyricsFromLrclib(title, artist)
-  if (fromLrclib) {
-    const versions = lyricVersions([fromLrclib.text, ...fromLrclib.all.map((hit) => hit.text)])
-    if (versions.length)
-      return { versions, artist: fromLrclib.artist || artist, source: 'lrclib.net' }
-  }
 
   // Only a title is known: lyrics.ovh's suggest endpoint supplies the artist, and
   // each suggestion is tried against both sources.
