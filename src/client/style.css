@@ -493,9 +493,25 @@ html[data-a11y-font="true"] {
   /* The sheet is the thing you read on a phone: tighter padding, smaller type,
      but the chord row still sits above its lyric. */
   .chord-sheet { font-size: 12.5px; padding: 10px 10px; line-height: 1.5; }
-  .sheet-line { line-height: 1.95; }
-  .sheet-bars { line-height: 1.8; }
-  .seg-chord { font-size: 12px; top: -1.05em; }
+  /* More room between rows keeps a chord from crowding the lyric of the line above,
+     which matters once the same line is also wrapping on a narrow phone. */
+  .sheet-line { line-height: 2.3; }
+  .sheet-bars { line-height: 2.05; }
+  /* A chord is a tap target: grow the hit box without moving the label. */
+  .seg-chord {
+    font-size: 12px;
+    padding: 7px 5px;
+    left: -5px;
+    top: calc(-1.05em - 7px);
+    min-width: 36px;
+    min-height: 36px;
+  }
+  .chord-token {
+    padding: 7px 4px;
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+  }
 
   .drop-zone { padding: 10px 12px; }
   .drop-zone { min-height: 0; }
@@ -515,6 +531,20 @@ html[data-a11y-font="true"] {
   .modal-card.legal-modal { width: 96%; padding: 14px; }
   .chord-modal-grid { gap: 12px; }
   .modal-header { gap: 8px; }
+  /* The close control stays reachable while the chord content scrolls. */
+  .modal-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding-bottom: 8px;
+    background: #161a16;
+  }
+  .modal-header button { min-width: 44px; min-height: 44px; }
+  .voicing-nav button { min-width: 44px; min-height: 44px; }
+  /* Two voicings per row: eight stacked diagrams made the modal thousands of
+     pixels long on a phone. */
+  .positions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .positions button { width: 100%; }
   .big-note { font-size: 38px; }
 
   .song-lyrics { padding: 12px; }
