@@ -345,9 +345,11 @@ function ChordDiagram({ voicing, name }: { voicing?: ChordVoicing; name: string 
 // 9px note names and string legend would be unreadable, while this keeps the grid,
 // the muted/open marks and the position label legible above a line of lyrics.
 function MiniChordDiagram({ voicing, name }: { voicing: ChordVoicing; name: string }) {
-  const w = 64, h = 74
+  // Narrow enough that two shapes pinned over neighbouring chords keep a gap
+  // (chords on a busy line sit ~59px apart), wide enough for a 38px fretboard.
+  const w = 58, h = 72
   const left = 16, top = 20
-  const stringSpacing = 8.2
+  const stringSpacing = 7.6
   const fretSpacing = 9.2
   const numFrets = 5
   const boardW = stringSpacing * 5
@@ -368,24 +370,23 @@ function MiniChordDiagram({ voicing, name }: { voicing: ChordVoicing; name: stri
       width={w}
       height={h}
       role="img"
-      aria-label={`${name} chord shape${startFret > 1 ? ` at fret ${startFret}` : ''}`}
+      aria-label={`${name} chord shape at fret ${startFret}${startFret === 1 ? ', open position' : ''}`}
     >
       <rect x={0.5} y={0.5} width={w - 1} height={h - 1} rx={7} fill="#f7f4ec" stroke="#e4ddcd" />
       {startFret === 1 && (
         <rect x={left - 1} y={top - 3.5} width={boardW + 2} height={3.5} rx={1.5} fill="#2b332d" />
       )}
-      {/* Open position is the default, so only a shape further up the neck needs the
-          label; the nut bar already shows where an open shape starts. */}
-      {startFret > 1 && (
-        <text
-          x={left - 3}
-          y={top + fretSpacing / 2 + 2.4}
-          fontSize={6.4}
-          fontWeight={600}
-          textAnchor="end"
-          fill="#4f4a3f"
-        >{startFret}fr</text>
-      )}
+      {/* The fret the shape starts on, as a bare number: it stays a readable digit at
+          this size, and the margin left of the board keeps it clear of strings, dots
+          and the card edge. */}
+      <text
+        x={left - 4}
+        y={top + fretSpacing / 2 + 2.5}
+        fontSize={7.2}
+        fontWeight={700}
+        textAnchor="end"
+        fill="#4f4a3f"
+      >{startFret}</text>
       {Array.from({ length: numFrets + 1 }).map((_, i) => (
         <line
           key={'f' + i}
@@ -405,12 +406,12 @@ function MiniChordDiagram({ voicing, name }: { voicing: ChordVoicing; name: stri
       {frets.map((f, i) => {
         const x = left + i * stringSpacing
         if (f === 'x') return (
-          <g key={'m' + i} stroke="#b3452f" strokeWidth={1.4} strokeLinecap="round">
-            <line x1={x - 2.6} y1={top - 12} x2={x + 2.6} y2={top - 7} />
-            <line x1={x - 2.6} y1={top - 7} x2={x + 2.6} y2={top - 12} />
+          <g key={'m' + i} stroke="#b3452f" strokeWidth={1.3} strokeLinecap="round">
+            <line x1={x - 2.3} y1={top - 12} x2={x + 2.3} y2={top - 7} />
+            <line x1={x - 2.3} y1={top - 7} x2={x + 2.3} y2={top - 12} />
           </g>
         )
-        if (f === 0) return <circle key={'o' + i} cx={x} cy={top - 9.5} r={2.6} fill="none" stroke="#8d8779" strokeWidth={1.2} />
+        if (f === 0) return <circle key={'o' + i} cx={x} cy={top - 9.5} r={2.4} fill="none" stroke="#8d8779" strokeWidth={1.1} />
         return null
       })}
       {bars.map((b, idx) => {
@@ -418,9 +419,9 @@ function MiniChordDiagram({ voicing, name }: { voicing: ChordVoicing; name: stri
         const y = top + (rel - 0.5) * fretSpacing
         const x1 = left + b.from * stringSpacing
         const x2 = left + b.to * stringSpacing
-        const over = b.from === 0 ? 1.5 : 3.4
+        const over = b.from === 0 ? 1.5 : 3.2
         return (
-          <rect key={'b' + idx} x={x1 - over} y={y - 3.4} width={x2 - x1 + over + 3.4} height={6.8} rx={3.4} fill="#2b332d" />
+          <rect key={'b' + idx} x={x1 - over} y={y - 3.2} width={x2 - x1 + over + 3.2} height={6.4} rx={3.2} fill="#2b332d" />
         )
       })}
       {frets.map((f, i) => {
@@ -429,7 +430,7 @@ function MiniChordDiagram({ voicing, name }: { voicing: ChordVoicing; name: stri
         if (rel < 1 || rel > numFrets) return null
         if (barred.has(`${i}:${f}`)) return null
         return (
-          <circle key={'d' + i} cx={left + i * stringSpacing} cy={top + (rel - 0.5) * fretSpacing} r={3} fill="#2b332d" />
+          <circle key={'d' + i} cx={left + i * stringSpacing} cy={top + (rel - 0.5) * fretSpacing} r={2.8} fill="#2b332d" />
         )
       })}
     </svg>
@@ -527,9 +528,15 @@ function ChordModal({ chord, onClose, lyrics, pinned = false, onTogglePin }: Lyr
                   type="button"
                   className={pinned ? 'pin-chord-btn is-on' : 'pin-chord-btn'}
                   aria-pressed={pinned}
+                  aria-label={
+                    pinned
+                      ? `Stop showing the ${chord} shape above the chords in this song`
+                      : `Show the ${chord} shape above every ${chord} chord in this song`
+                  }
                   onClick={() => onTogglePin(voicingIdx)}
                 >
-                  {pinned ? '📌 Stop showing above chords' : '📌 Show this shape above the chords in this song'}
+                  <span aria-hidden="true">📌 </span>
+                  {pinned ? 'Stop showing above chords' : 'Show this shape above the chords in this song'}
                 </button>
               )}
             </div>
@@ -693,6 +700,47 @@ function ChordSheet({
     return shapes
   }, [pins])
   let occurrence = 0
+  // A pin is centred over its chord, which would hang it past the sheet's border for a
+  // chord at the start or the end of a line. Nudge each card back inside the sheet so
+  // it is never cut by the sheet edge, at any width and for any chord width.
+  useEffect(() => {
+    const sheet = sheetRef.current
+    if (!sheet) return
+    const fit = () => {
+      const box = sheet.getBoundingClientRect()
+      // Bound to the sheet's own edge, not its padding box: a card may sit in the
+      // padding (still inside the rounded border) and is only nudged when it would
+      // poke out of the sheet.
+      const left = box.left + 2
+      const right = box.right - 2
+      sheet.querySelectorAll<HTMLElement>('.chord-pin').forEach((pin) => {
+        pin.style.setProperty('--pin-shift', '0px')
+        const rect = pin.getBoundingClientRect()
+        let shift = 0
+        if (rect.left < left) shift = left - rect.left
+        else if (rect.right > right) shift = right - rect.right
+        pin.style.setProperty('--pin-shift', `${Math.round(shift)}px`)
+      })
+    }
+    fit()
+    // The observer fires after the new width has been laid out, which the window
+    // resize event does not guarantee: without it a card could stay over the border
+    // after a rotation or a narrower window.
+    const observer = new ResizeObserver(fit)
+    observer.observe(sheet)
+    window.addEventListener('resize', fit)
+    window.visualViewport?.addEventListener('resize', fit)
+    // A frame after paint catches the layout that follows a re-render (a newly loaded
+    // font or a wrapped line), where neither observer may have fired yet.
+    const raf = requestAnimationFrame(fit)
+    return () => {
+      cancelAnimationFrame(raf)
+      observer.disconnect()
+      window.removeEventListener('resize', fit)
+      window.visualViewport?.removeEventListener('resize', fit)
+    }
+  }, [pins, text, highlight, highlightWord])
+
   useEffect(() => {
     if (highlight == null || highlight < 0) return
     const line = sheetRef.current?.querySelector('.is-active-line')
@@ -770,6 +818,9 @@ function ChordSheet({
               highlightWord.index === wordStart
             return (
               <span key={i} className="seg">
+                {chord && pinnedShapes[chord] && (
+                  <span className="chord-pin-spacer" aria-hidden="true" />
+                )}
                 {chord && (
                   <HoverChord
                     chord={chord}
@@ -785,13 +836,10 @@ function ChordSheet({
             )
           })
           const lineActive = highlight != null && highlight >= before && highlight < occurrence
-          // A pinned chord is drawn above the word, over the line above, so this line
-          // makes room for the diagram instead of covering what came before it.
-          const linePinned = segments.some((s) => s.chord && pinnedShapes[s.chord])
           return (
             <div
               key={idx}
-              className={`sheet-line${lineActive ? ' is-active-line' : ''}${linePinned ? ' has-chord-pin' : ''}`}
+              className={`sheet-line${lineActive ? ' is-active-line' : ''}`}
             >
               {items}
             </div>
