@@ -37,7 +37,7 @@ export const JAZZ_SONGS: JazzSong[] = [
     category: 'bossa',
     body: `A1
 | [Fmaj7] | [Fmaj7] | [G7] | [G7] |
-| [Gm7] | [Gb7] | [Fmaj7] | [Fmaj7] |
+| [Gm7] | [Gb7] | [Fmaj7] | [Gb7] |
 
 A2
 | [Fmaj7] | [Fmaj7] | [G7] | [G7] |
@@ -45,11 +45,13 @@ A2
 
 B
 | [Gbmaj7] | [Gbmaj7] | [B7] | [B7] |
-| [Fmaj7] | [Dm7] | [Gm7] | [C7] |
+| [F#m7] | [F#m7] | [D7] | [D7] |
+| [Gm7] | [Gm7] | [Eb7] | [Eb7] |
+| [Am7] | [D7b9] | [Gm7] | [C7b9] |
 
 A3
 | [Fmaj7] | [Fmaj7] | [G7] | [G7] |
-| [Gm7] | [Gb7] | [Fmaj7] | [C7] |`,
+| [Gm7] | [Gb7] | [Fmaj7] | [Gb7] |`,
   },
   {
     slug: 'corcovado',
@@ -58,23 +60,26 @@ A3
     key: 'Am',
     bpm: 128,
     style: 'Bossa nova',
-    form: 'AABA 32 bars',
+    form: 'ABAC 34 bars',
     category: 'bossa',
     body: `A1
-| [Am6] | [Am6] | [Dm7] | [G7] |
-| [Cmaj7] | [Fmaj7] | [Bm7b5] | [E7] |
+| [Am6] | [Am6] | [Abdim7] | [Abdim7] |
+| [Gm7] | [C7] | [Fdim7] | [Fmaj7] |
 
 A2
-| [Am6] | [Am6] | [Dm7] | [G7] |
-| [Cmaj7] | [Fmaj7] | [Bm7b5] | [E7] |
-
-B
-| [Fmaj7] | [Fmaj7] | [Bm7b5] | [E7] |
-| [Am6] | [Am6] | [Dm7] | [G7] |
+| [Fm7] | [Bb7] | [E7] | [A7] |
+| [D7] | [D7] | [Abdim7] | [Abdim7] |
 
 A3
-| [Am6] | [Am6] | [Dm7] | [G7] |
-| [Cmaj7] | [Fmaj7] | [Bm7b5] [E7] | [Am6] |`,
+| [Am6] | [Am6] | [Abdim7] | [Abdim7] |
+| [Gm7] | [C7] | [Fdim7] | [Fmaj7] |
+
+B
+| [Fm7] | [Bb7] | [Em7] | [A7] |
+| [Dm7] | [G7] | [Em7] | [A7] |
+
+C
+| [Dm7] | [G7] | [Cmaj7] |`,
   },
   {
     slug: 'desafinado',
@@ -489,19 +494,20 @@ A3
     category: 'songbook',
     body: `A1
 | [Fm7] | [Bbm7] | [Eb7] | [Abmaj7] |
-| [Dbmaj7] | [Dm7] [G7] | [Cmaj7] | [Cmaj7] |
+| [Dbmaj7] | [G7] | [Cmaj7] | [Cmaj7] |
 
 A2
 | [Cm7] | [Fm7] | [Bb7] | [Ebmaj7] |
-| [Abmaj7] | [Am7] [D7] | [Gmaj7] | [G7] |
+| [Abmaj7] | [Am7b5] [D7] | [Gmaj7] | [Gmaj7] |
 
 B
-| [Cmaj7] | [Cmaj7] | [Fm7] | [Bb7] |
-| [Ebmaj7] | [Ebmaj7] | [Am7b5] | [D7] |
+| [Am7] | [D7] | [Gmaj7] | [Gmaj7] |
+| [F#m7b5] | [B7] | [Emaj7] | [C7b13] |
 
 A3
-| [Gmaj7] | [Gmaj7] | [Cmaj7] | [Cmaj7] |
-| [Fm7] | [Bb7] | [Ebmaj7] | [Abmaj7] |`,
+| [Fm7] | [Bbm7] | [Eb7] | [Abmaj7] |
+| [Dbmaj7] | [Dbm7] | [Cm7] | [Bdim7] |
+| [Bbm7] | [Eb7] | [Abmaj7] | [Abmaj7] |`,
   },
   {
     slug: 'fly-me-to-the-moon',
@@ -514,7 +520,7 @@ A3
     category: 'songbook',
     body: `A1
 | [Am7] | [Dm7] | [G7] | [Cmaj7] |
-| [Fmaj7] | [Bm7b5] | [E7] | [Am7] |
+| [Fmaj7] | [Bm7b5] | [E7] | [Am7] [A7] |
 
 A2
 | [Am7] | [Dm7] | [G7] | [Cmaj7] |
@@ -522,7 +528,7 @@ A2
 
 B
 | [Dm7] | [G7] | [Cmaj7] | [Am7] |
-| [Dm7] | [G7] | [Cmaj7] | [E7] |
+| [Dm7] | [G7] | [Em7b5] [A7] | [Dm7] [G7] |
 
 A3
 | [Am7] | [Dm7] | [G7] | [Cmaj7] |
@@ -567,44 +573,44 @@ Tag
     category: 'songbook',
     body: `A1
 | [Ebmaj7] | [Bbm7] [Eb7] | [Abmaj7] | [Abm7] [Db7] |
-| [Ebmaj7] | [Cm7] [F7] | [Fm7] [Bb7] | [Ebmaj7] |
+| [Ebmaj7] [Cm7] | [Fm7] [Bb7] | [Gm7] [C7] | [Fm7] [Bb7] |
 
 A2
 | [Ebmaj7] | [Bbm7] [Eb7] | [Abmaj7] | [Abm7] [Db7] |
-| [Ebmaj7] | [Cm7] [F7] | [Fm7] [Bb7] | [Ebmaj7] |
+| [Ebmaj7] [Cm7] | [Fm7] [Bb7] | [Eb6] | [Eb6] |
 
 B
-| [Abmaj7] | [Abmaj7] | [Abm7] | [Db7] |
-| [Ebmaj7] | [Cm7] [F7] | [Fm7] [Bb7] | [Ebmaj7] |
+| [Bbm7] | [Eb7b9] | [Abmaj7] | [Abmaj7] |
+| [Am7] | [D7] [F7] | [Gm7b5] [C7b9] | [Fm7] [Bb7] |
 
 A3
 | [Ebmaj7] | [Bbm7] [Eb7] | [Abmaj7] | [Abm7] [Db7] |
-| [Ebmaj7] | [Cm7] [F7] | [Fm7] [Bb7] | [Ebmaj7] |`,
+| [Ebmaj7] [Cm7] | [Fm7] [Bb7] | [Eb6] | [Fm7] [Bb7] |`,
   },
   {
     slug: 'body-and-soul',
     title: 'Body and Soul',
     composer: 'Johnny Green',
-    key: 'Eb',
+    key: 'Db',
     bpm: 80,
     style: 'Ballad',
     form: 'AABA 32 bars',
     category: 'songbook',
     body: `A1
-| [Ebm7] | [Bbm7] | [Ebm7] | [Ebm7] |
-| [Abm7] | [Db7] | [Gbmaj7] | [Gbmaj7] |
+| [Ebm7] [Bb7b9] | [Ebm7] [Ab7] | [Dbmaj7] [Gb7] | [Fm7] [Edim7] |
+| [Ebm7] | [Cm7b5] [F7] | [Bbm7] [Ebm7] [Ab7] | [Db6] [Bb7b9] |
 
 A2
-| [Cm7b5] | [F7] | [Bbm7] | [Ebm7] |
-| [Abm7] | [Db7] | [Ebm7] | [F7] [Bb7] |
+| [Ebm7] [Bb7b9] | [Ebm7] [Ab7] | [Dbmaj7] [Gb7] | [Fm7] [Edim7] |
+| [Ebm7] | [Cm7b5] [F7] | [Bbm7] [Ebm7] [Ab7] | [Db6] [Em7] [A7] |
 
 B
-| [Ebmaj7] | [Ebmaj7] | [Am7] | [D7] |
-| [Gmaj7] | [Gmaj7] | [C#m7] | [F#7] |
+| [Dmaj7] [Em7] | [F#m7] [Gm7] [C7] | [F#m7] [Bm7] [Em7] [A7] | [Dmaj7] |
+| [Dm7] [G7] | [Cmaj7] [Ebdim7] | [Dm7] [G7] | [C7] [B7] [Bb7] |
 
 A3
-| [Bmaj7] | [G#m7] | [C#m7] | [F#7] |
-| [Bmaj7] | [Ebm7] | [Abm7] [Db7] | [Gbmaj7] |`,
+| [Ebm7] [Bb7b9] | [Ebm7] [Ab7] | [Dbmaj7] [Gb7] | [Fm7] [Edim7] |
+| [Ebm7] | [Cm7b5] [F7] | [Bbm7] [Ebm7] [Ab7] | [Db6] |`,
   },
   {
     slug: 'my-funny-valentine',
@@ -888,11 +894,11 @@ A3
     category: 'bebop',
     body: `A
 | [Cm7] | [Cm7] | [Fm7] | [Fm7] |
-| [Dm7b5] | [G7] | [Cm7] | [Cm7] |
+| [Dm7b5] | [G7b9] | [Cm7] | [Cm7] |
 
 B
 | [Ebm7] | [Ab7] | [Dbmaj7] | [Dbmaj7] |
-| [Dm7b5] | [G7] | [Cm7] | [Cm7] |`,
+| [Dm7b5] | [G7b9] | [Cm7] | [Cm7] |`,
   },
   {
     slug: 'take-five',
@@ -1024,18 +1030,22 @@ A3
     key: 'Dm',
     bpm: 156,
     style: 'Latin / bebop',
-    form: 'AB 32 bars',
+    form: 'AABA 32 bars',
     category: 'bebop',
     body: `A1
-| [Dm6] | [Eb7] | [Dm6] | [Eb7] |
-| [Dm6] | [Eb7] | [Dm6] | [Eb7] |
+| [Eb7] | [Dm6] | [Eb7] | [Dm6] |
+| [Eb7] | [Dm6] | [Em7b5] [A7] | [Dm] |
 
 A2
-| [Dm6] | [Eb7] | [Dm6] | [Eb7] |
-| [Dm6] | [Eb7] | [Dm6] | [Eb7] |
+| [Eb7] | [Dm6] | [Eb7] | [Dm6] |
+| [Eb7] | [Dm6] | [Em7b5] [A7] | [Dm] |
 
 B
-| [Gm7] | [C7] | [Fmaj7] | [Fmaj7] |
-| [Ebm7] | [Ab7] | [Dm6] | [A7] |`,
+| [Am7b5] | [D7b9] | [Gm7] | [Gm7] |
+| [Gm7b5] | [C7b9] | [Fmaj7] | [Em7b5] [A7] |
+
+A3
+| [Eb7] | [Dm6] | [Eb7] | [Dm6] |
+| [Eb7] | [Dm6] | [Em7b5] [A7] | [Dm] |`,
   },
 ]
