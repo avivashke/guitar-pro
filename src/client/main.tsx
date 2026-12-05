@@ -776,8 +776,13 @@ function App() {
   // instead of the lyrics providers. Runs in chunks to stay inside the route limit.
   useEffect(() => {
     const flag = 'gp:lyrics:warmed:v2'
+    const WEEK = 7 * 24 * 60 * 60 * 1000
     try {
-      if (localStorage.getItem(flag)) return
+      const stamp = Number(localStorage.getItem(flag) || 0)
+      // Re-run at most once a week: it picks up lyrics that appeared since, and it
+      // does not hammer the providers on every visit. Instrumentals legitimately
+      // have no words, so a permanent "missing" must not cause an endless retry.
+      if (stamp && Date.now() - stamp < WEEK) return
     } catch {
       // Private mode without storage: the cache is still filled, it just retries.
     }
@@ -787,6 +792,8 @@ function App() {
     ]
     let cancelled = false
     void (async () => {
+      // Only mark the catalogue as warmed once every song has lyrics in D1; a
+      // provider that was throttling gets another try on the next load.
       let ok = true
       for (let i = 0; i < catalogue.length && !cancelled; i += 30) {
         try {
@@ -802,7 +809,7 @@ function App() {
       }
       if (ok && !cancelled) {
         try {
-          localStorage.setItem(flag, '1')
+          localStorage.setItem(flag, String(Date.now()))
         } catch {
           // Nothing to remember, nothing broken.
         }

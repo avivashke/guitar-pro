@@ -809,14 +809,20 @@ export function createApp(
     // of waiting out one provider round-trip per song.
     const queue = [...songs]
     await Promise.all(
-      Array.from({ length: Math.min(5, queue.length) }, async () => {
+      Array.from({ length: Math.min(3, queue.length) }, async () => {
         for (let song = queue.shift(); song; song = queue.shift()) {
           const key = lyricsCacheKey(song.title, song.artist)
           if (await readLyricsCache(db, key)) {
             alreadyCached++
             continue
           }
-          const found = await findLyrics(song.title, song.artist)
+          let found = await findLyrics(song.title, song.artist)
+          // Providers throttle a burst of lookups; one patient retry turns a
+          // transient miss into a cached lyric instead of a gap in the catalogue.
+          if (!found) {
+            await new Promise((resolve) => setTimeout(resolve, 700))
+            found = await findLyrics(song.title, song.artist)
+          }
           if (found) {
             await writeLyricsCache(db, key, song.title, song.artist, found)
             fetched++
