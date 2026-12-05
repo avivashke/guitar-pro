@@ -1145,14 +1145,14 @@ function App() {
         (s.title + ' ' + s.composer + ' ' + s.key + ' ' + s.style)
           .toLowerCase()
           .includes(jazzFilter)),
-  )
+  ).sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
   const israeliFilter = israeliQuery.trim().toLowerCase()
   const israeliSongs = ISRAELI_SONGS.filter(
     (s) =>
       (israeliCategory === 'all' || s.category === israeliCategory) &&
       (!israeliFilter ||
         (s.title + ' ' + s.artist + ' ' + s.style).toLowerCase().includes(israeliFilter)),
-  )
+  ).sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
   const displayedBody = currentSong ? (transpose !== 0 ? transposeSheet(currentSong.body, transpose) : currentSong.body) : ''
   // Language buttons switch between the versions a song was found in; the chosen one
   // is also the text the chords are placed over.
