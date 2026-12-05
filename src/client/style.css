@@ -75,6 +75,17 @@ button.active { background: #4a7a5a; }
 .positions button { background: #1a1f1a; padding: 4px; border: 1px solid #2a2f2a; border-radius: 8px; width: 196px; max-width: 100%; }
 .positions .chord-diagram { width: 100%; }
 .positions button.active { border-color: #9ab89a; }
+/* Pinned chord shape: drawn above every occurrence of its chord in the open song, so
+   the shape is readable while playing instead of only inside the modal. */
+.chord-pin { display: block; line-height: 0; margin: 0 auto 2px; }
+.chord-pin .chord-mini { display: block; width: 64px; height: auto; }
+.chord-btn.is-pinned { display: inline-flex; flex-direction: column; align-items: center; vertical-align: bottom; }
+/* In a lyric line the chord itself floats above its word; the shape then floats above
+   the chord rather than pushing the words around. */
+.seg-chord.is-pinned .chord-pin { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); margin: 0 0 4px; }
+.sheet-line.has-chord-pin { padding-top: 100px; }
+.pin-chord-btn { margin-top: 8px; display: block; width: 100%; }
+.pin-chord-btn.is-on { border-color: #f6c453; color: #f6c453; }
 .theory { background: #0f1210; border: 1px solid #2a2f2a; padding: 12px; border-radius: 8px; white-space: pre-wrap; font-size: 12px; color: #c8c6c1; margin-top: 8px; }
 .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; z-index: 100; }
 .modal { background: #161a16; border: 1px solid #2a2f2a; border-radius: 16px; padding: 20px; max-width: 720px; width: 90%; max-height: 85vh; overflow: auto; }

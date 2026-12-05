@@ -339,14 +339,113 @@ function ChordDiagram({ voicing, name }: { voicing?: ChordVoicing; name: string 
   )
 }
 
+// ---------- Pinned chord shape ----------
+// A compact fretboard for the "show this shape above the chord" mode. It is drawn at
+// its own small size rather than scaling the full card down: shrunk to 64px the card's
+// 9px note names and string legend would be unreadable, while this keeps the grid,
+// the muted/open marks and the position label legible above a line of lyrics.
+function MiniChordDiagram({ voicing, name }: { voicing: ChordVoicing; name: string }) {
+  const w = 64, h = 74
+  const left = 16, top = 20
+  const stringSpacing = 8.2
+  const fretSpacing = 9.2
+  const numFrets = 5
+  const boardW = stringSpacing * 5
+  const boardH = fretSpacing * numFrets
+  const frets = Array.from({ length: 6 }, (_, i) => voicing.frets[i] ?? 'x')
+  const baseFret = voicing.baseFret || 1
+  const startFret = baseFret > 1 ? baseFret : 1
+  const bars = (voicing.barres || []).filter(
+    (b) => b.fret - startFret + 1 >= 1 && b.fret - startFret + 1 <= numFrets,
+  )
+  const barred = new Set<string>()
+  for (const b of bars) for (let i = b.from; i <= b.to; i++) barred.add(`${i}:${b.fret}`)
+
+  return (
+    <svg
+      className="chord-mini"
+      viewBox={`0 0 ${w} ${h}`}
+      width={w}
+      height={h}
+      role="img"
+      aria-label={`${name} chord shape${startFret > 1 ? ` at fret ${startFret}` : ''}`}
+    >
+      <rect x={0.5} y={0.5} width={w - 1} height={h - 1} rx={7} fill="#f7f4ec" stroke="#e4ddcd" />
+      {startFret === 1 && (
+        <rect x={left - 1} y={top - 3.5} width={boardW + 2} height={3.5} rx={1.5} fill="#2b332d" />
+      )}
+      {/* Open position is the default, so only a shape further up the neck needs the
+          label; the nut bar already shows where an open shape starts. */}
+      {startFret > 1 && (
+        <text
+          x={left - 3}
+          y={top + fretSpacing / 2 + 2.4}
+          fontSize={6.4}
+          fontWeight={600}
+          textAnchor="end"
+          fill="#4f4a3f"
+        >{startFret}fr</text>
+      )}
+      {Array.from({ length: numFrets + 1 }).map((_, i) => (
+        <line
+          key={'f' + i}
+          x1={left} y1={top + i * fretSpacing}
+          x2={left + boardW} y2={top + i * fretSpacing}
+          stroke="#c9c2b2" strokeWidth={i === 0 && startFret === 1 ? 0 : 1}
+        />
+      ))}
+      {Array.from({ length: 6 }).map((_, i) => (
+        <line
+          key={'s' + i}
+          x1={left + i * stringSpacing} y1={top}
+          x2={left + i * stringSpacing} y2={top + boardH}
+          stroke="#9a9488" strokeWidth={1.2 - i * 0.08}
+        />
+      ))}
+      {frets.map((f, i) => {
+        const x = left + i * stringSpacing
+        if (f === 'x') return (
+          <g key={'m' + i} stroke="#b3452f" strokeWidth={1.4} strokeLinecap="round">
+            <line x1={x - 2.6} y1={top - 12} x2={x + 2.6} y2={top - 7} />
+            <line x1={x - 2.6} y1={top - 7} x2={x + 2.6} y2={top - 12} />
+          </g>
+        )
+        if (f === 0) return <circle key={'o' + i} cx={x} cy={top - 9.5} r={2.6} fill="none" stroke="#8d8779" strokeWidth={1.2} />
+        return null
+      })}
+      {bars.map((b, idx) => {
+        const rel = b.fret - startFret + 1
+        const y = top + (rel - 0.5) * fretSpacing
+        const x1 = left + b.from * stringSpacing
+        const x2 = left + b.to * stringSpacing
+        const over = b.from === 0 ? 1.5 : 3.4
+        return (
+          <rect key={'b' + idx} x={x1 - over} y={y - 3.4} width={x2 - x1 + over + 3.4} height={6.8} rx={3.4} fill="#2b332d" />
+        )
+      })}
+      {frets.map((f, i) => {
+        if (f === 'x' || f === 0) return null
+        const rel = (f as number) - startFret + 1
+        if (rel < 1 || rel > numFrets) return null
+        if (barred.has(`${i}:${f}`)) return null
+        return (
+          <circle key={'d' + i} cx={left + i * stringSpacing} cy={top + (rel - 0.5) * fretSpacing} r={3} fill="#2b332d" />
+        )
+      })}
+    </svg>
+  )
+}
+
 // ---------- Chord modal ----------
 interface LyricModalProps {
   chord: string
   onClose: () => void
   lyrics?: { lang: string; text: string }[]
+  pinned?: boolean
+  onTogglePin?: (voicingIdx: number) => void
 }
 
-function ChordModal({ chord, onClose, lyrics }: LyricModalProps) {
+function ChordModal({ chord, onClose, lyrics, pinned = false, onTogglePin }: LyricModalProps) {
   const [voicingIdx, setVoicingIdx] = useState(0)
   const voicings = generateVoicings(chord, 8)
   const v = voicings.length ? voicings[Math.min(voicingIdx, voicings.length - 1)] : null
@@ -423,6 +522,16 @@ function ChordModal({ chord, onClose, lyrics }: LyricModalProps) {
               )}
               {v && <div className="fret-label">base fret: {v.baseFret}</div>}
               <button type="button" onClick={playChordSound}>🔊 Play</button>
+              {onTogglePin && (
+                <button
+                  type="button"
+                  className={pinned ? 'pin-chord-btn is-on' : 'pin-chord-btn'}
+                  aria-pressed={pinned}
+                  onClick={() => onTogglePin(voicingIdx)}
+                >
+                  {pinned ? '📌 Stop showing above chords' : '📌 Show this shape above the chords in this song'}
+                </button>
+              )}
             </div>
             <div>
               <p><strong>Notes:</strong> {notes.join(' – ')}</p>
@@ -483,7 +592,7 @@ function ChordModal({ chord, onClose, lyrics }: LyricModalProps) {
 }
 
 // ---------- Hover tooltip chord ----------
-function HoverChord({ chord, onChordClick, className }: { chord: string; onChordClick: (c: string) => void; className: string }) {
+function HoverChord({ chord, onChordClick, className, pinnedVoicing }: { chord: string; onChordClick: (c: string) => void; className: string; pinnedVoicing?: ChordVoicing }) {
   const [tip, setTip] = useState<{ x: number; y: number; below: boolean } | null>(null)
   const voicings = generateVoicings(chord, 1)
   const v = voicings[0]
@@ -499,7 +608,7 @@ function HoverChord({ chord, onChordClick, className }: { chord: string; onChord
   return (
     <button
       type="button"
-      className={`chord-btn ${className}`}
+      className={`chord-btn ${className}${pinnedVoicing ? ' is-pinned' : ''}`}
       aria-label={`Show fingering for ${chord}`}
       onClick={() => onChordClick(chord)}
       onMouseEnter={showTip}
@@ -511,6 +620,11 @@ function HoverChord({ chord, onChordClick, className }: { chord: string; onChord
       }}
       style={{ position: 'relative', display: 'inline-block' }}
     >
+      {pinnedVoicing && (
+        <span className="chord-pin" aria-hidden="true">
+          <MiniChordDiagram voicing={pinnedVoicing} name={chord} />
+        </span>
+      )}
       {chord}
       {tip && v && (
         <span
@@ -554,17 +668,30 @@ function ChordSheet({
   onChordClick,
   highlight,
   highlightWord,
+  pins,
 }: {
   text: string
   onChordClick: (c: string) => void
   highlight?: number | null
   highlightWord?: { line: number; index: number } | null
+  pins?: Record<string, number>
 }) {
   // Render lines; detect chord lines vs lyric lines. `occurrence` counts the chords
   // in drawing order, the same order the play-along timeline uses, so the highlight
   // lands on exactly one chord and its word.
   const lines = text.split('\n')
   const sheetRef = useRef<HTMLDivElement | null>(null)
+  // Every chord the player pinned is resolved once per pin change; a full sheet holds
+  // a hundred chords and searching voicings for each occurrence on every render is far
+  // too costly.
+  const pinnedShapes = useMemo(() => {
+    const shapes: Record<string, ChordVoicing> = {}
+    for (const [chord, idx] of Object.entries(pins ?? {})) {
+      const options = generateVoicings(chord, 8)
+      if (options.length) shapes[chord] = options[Math.min(idx, options.length - 1)]
+    }
+    return shapes
+  }, [pins])
   let occurrence = 0
   useEffect(() => {
     if (highlight == null || highlight < 0) return
@@ -596,6 +723,7 @@ function ChordSheet({
                   key={i}
                   chord={segment.chord!}
                   onChordClick={onChordClick}
+                  pinnedVoicing={pinnedShapes[segment.chord!]}
                   className={active ? 'chord-inline chord-active' : 'chord-inline'}
                 />
               )
@@ -617,14 +745,20 @@ function ChordSheet({
             const chord = segment.chord
             if (chord && !segment.text.trim()) {
               const active = occurrence++ === highlight
+              const pinnedVoicing = pinnedShapes[chord]
               return (
                 <button
                   type="button"
                   key={i}
-                  className={active ? 'chord-btn chord-inline chord-active' : 'chord-btn chord-inline'}
+                  className={`chord-btn chord-inline${active ? ' chord-active' : ''}${pinnedVoicing ? ' is-pinned' : ''}`}
                   aria-label={`Show fingering for ${chord}`}
                   onClick={() => onChordClick(chord)}
                 >
+                  {pinnedVoicing && (
+                    <span className="chord-pin" aria-hidden="true">
+                      <MiniChordDiagram voicing={pinnedVoicing} name={chord} />
+                    </span>
+                  )}
                   {chord}
                 </button>
               )
@@ -640,6 +774,7 @@ function ChordSheet({
                   <HoverChord
                     chord={chord}
                     onChordClick={onChordClick}
+                    pinnedVoicing={pinnedShapes[chord]}
                     className={active ? 'seg-chord chord-active' : 'seg-chord'}
                   />
                 )}
@@ -650,8 +785,14 @@ function ChordSheet({
             )
           })
           const lineActive = highlight != null && highlight >= before && highlight < occurrence
+          // A pinned chord is drawn above the word, over the line above, so this line
+          // makes room for the diagram instead of covering what came before it.
+          const linePinned = segments.some((s) => s.chord && pinnedShapes[s.chord])
           return (
-            <div key={idx} className={lineActive ? 'sheet-line is-active-line' : 'sheet-line'}>
+            <div
+              key={idx}
+              className={`sheet-line${lineActive ? ' is-active-line' : ''}${linePinned ? ' has-chord-pin' : ''}`}
+            >
               {items}
             </div>
           )
@@ -667,6 +808,7 @@ function ChordSheet({
                 key={`${token}-${occurrence}`}
                 chord={token}
                 onChordClick={onChordClick}
+                pinnedVoicing={pinnedShapes[token]}
                 className={active ? 'chord-token chord-active' : 'chord-token'}
               />
             )
@@ -712,6 +854,9 @@ function App() {
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState('')
   const [chordModal, setChordModal] = useState<string | null>(null)
+  // Chord name -> the voicing the player pinned above every occurrence of it. Lives
+  // only as long as the song page: leaving the song clears it.
+  const [chordPins, setChordPins] = useState<Record<string, number>>({})
   const [activeChord, setActiveChord] = useState<number | null>(null)
   const [activeWord, setActiveWord] = useState<{ line: number; index: number } | null>(null)
   const [jazzQuery, setJazzQuery] = useState('')
@@ -769,6 +914,12 @@ function App() {
   useEffect(() => {
     setLyricsLang(null)
   }, [currentSong?.id])
+
+  // Pinned shapes are part of this page only: closing the song or moving to another
+  // view drops them, so the next sheet never opens with someone else's diagrams.
+  useEffect(() => {
+    setChordPins({})
+  }, [currentSong?.id, view])
 
   // Warm the server-side lyrics cache for the built-in catalogue once per browser.
   // `/api/lyrics` stores what it finds in D1, so this fills the database for every
@@ -1407,6 +1558,7 @@ function App() {
             onChordClick={setChordModal}
             highlight={activeChord}
             highlightWord={activeWord}
+            pins={chordPins}
           />
           <section className="song-lyrics">
             <div className="lyrics-head">
@@ -1877,7 +2029,28 @@ function App() {
         </div>
       )}
 
-      {chordModal && <ChordModal chord={chordModal} onClose={() => setChordModal(null)} lyrics={currentSong?.lyrics} />}
+      {chordModal && (
+        <ChordModal
+          chord={chordModal}
+          onClose={() => setChordModal(null)}
+          lyrics={currentSong?.lyrics}
+          pinned={view === 'song' && chordPins[chordModal] != null}
+          onTogglePin={
+            view === 'song' && currentSong
+              ? (voicingIdx) => {
+                  setChordPins((prev) => {
+                    const next = { ...prev }
+                    if (next[chordModal] != null) delete next[chordModal]
+                    else next[chordModal] = voicingIdx
+                    return next
+                  })
+                  // Close so the shape the player just pinned is visible on the sheet.
+                  setChordModal(null)
+                }
+              : undefined
+          }
+        />
+      )}
       </main>
       <footer className="site-footer" dir="rtl" lang="he">
         <span>Guitar Pro · © אביב אשכנזי · תאימות לדין הישראלי ות&quot;י 5568</span>
