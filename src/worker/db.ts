@@ -58,6 +58,17 @@ const tables = [
     scope TEXT,
     updated_at INTEGER NOT NULL
   )`,
+  // Lyrics fetched from the web are kept here so every browser gets the words from
+  // D1 instead of re-querying LRCLIB/lyrics.ovh on each open. The key is the
+  // normalised title + artist, so the same song always maps to one row.
+  `CREATE TABLE IF NOT EXISTS lyrics_cache (
+    cache_key TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    artist TEXT,
+    payload TEXT NOT NULL,
+    source TEXT,
+    updated_at INTEGER NOT NULL
+  )`,
 ]
 
 const indexes = [

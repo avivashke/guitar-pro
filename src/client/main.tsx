@@ -770,6 +770,49 @@ function App() {
     setLyricsLang(null)
   }, [currentSong?.id])
 
+  // Warm the server-side lyrics cache for the built-in catalogue once per browser.
+  // `/api/lyrics` stores what it finds in D1, so this fills the database for every
+  // jazz chart and Israeli song and opening one later reads the words from D1
+  // instead of the lyrics providers. Runs in chunks to stay inside the route limit.
+  useEffect(() => {
+    const flag = 'gp:lyrics:warmed:v2'
+    try {
+      if (localStorage.getItem(flag)) return
+    } catch {
+      // Private mode without storage: the cache is still filled, it just retries.
+    }
+    const catalogue = [
+      ...JAZZ_SONGS.map((song) => ({ title: song.title, artist: song.composer })),
+      ...ISRAELI_SONGS.map((song) => ({ title: song.title, artist: song.artist })),
+    ]
+    let cancelled = false
+    void (async () => {
+      let ok = true
+      for (let i = 0; i < catalogue.length && !cancelled; i += 30) {
+        try {
+          await request('/api/lyrics/warm', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ songs: catalogue.slice(i, i + 30) }),
+          })
+        } catch {
+          ok = false
+          break
+        }
+      }
+      if (ok && !cancelled) {
+        try {
+          localStorage.setItem(flag, '1')
+        } catch {
+          // Nothing to remember, nothing broken.
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   // Any song that opens without words is looked up once, on its own.
   useEffect(() => {
     if (view !== 'song' || !currentSong) return

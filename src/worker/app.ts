@@ -55,6 +55,85 @@ type LyricsHit = {
   source: 'lyrics.ovh' | 'lrclib.net'
 }
 
+// ---- Lyrics cache (D1) ----
+// The words are fetched once and stored, so opening a song reads them from the
+// database instead of hitting the lyrics providers again on every click and on
+// every browser/device.
+
+function lyricsCacheKey(title: string, artist: string): string {
+  const normalize = (value: string) =>
+    value
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9\u0590-\u05ff]+/g, '')
+  return `${normalize(title)}::${normalize(artist)}`
+}
+
+function parseCachedVersions(raw: string): LyricsVersion[] {
+  try {
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(
+      (v: any) => v && typeof v.lang === 'string' && typeof v.text === 'string' && v.text.trim(),
+    ) as LyricsVersion[]
+  } catch {
+    return []
+  }
+}
+
+async function readLyricsCache(
+  db: D1Database,
+  key: string,
+): Promise<{ versions: LyricsVersion[]; source: string } | null> {
+  try {
+    const row = await db
+      .prepare('SELECT payload, source FROM lyrics_cache WHERE cache_key = ?')
+      .bind(key)
+      .first<{ payload: string; source: string | null }>()
+    if (!row) return null
+    const versions = parseCachedVersions(row.payload)
+    if (!versions.length) return null
+    return { versions, source: row.source || 'cache' }
+  } catch {
+    return null
+  }
+}
+
+async function writeLyricsCache(
+  db: D1Database,
+  key: string,
+  title: string,
+  artist: string,
+  hit: LyricsHit | null,
+): Promise<void> {
+  if (!hit?.versions.length) return
+  try {
+    await db
+      .prepare(
+        `INSERT INTO lyrics_cache (cache_key, title, artist, payload, source, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(cache_key) DO UPDATE SET
+           title = excluded.title,
+           artist = excluded.artist,
+           payload = excluded.payload,
+           source = excluded.source,
+           updated_at = excluded.updated_at`,
+      )
+      .bind(
+        key,
+        title.slice(0, 200),
+        artist.slice(0, 200),
+        JSON.stringify(hit.versions),
+        hit.source,
+        Date.now(),
+      )
+      .run()
+  } catch {
+    // A cache write must never take the lyrics response down with it.
+  }
+}
+
 /** One version per language, in the order the sources offered them. */
 function lyricVersions(texts: string[]): LyricsVersion[] {
   const out: LyricsVersion[] = []
@@ -668,7 +747,24 @@ export function createApp(
     const title = (c.req.query('title') || '').trim().slice(0, 120)
     const artist = (c.req.query('artist') || '').trim().slice(0, 120)
     if (!title) return c.json({ lyrics: null }, 400)
+    const db = c.env.DB
+    const key = lyricsCacheKey(title, artist)
+    if (db) {
+      await ensureSchema(db).catch(() => {})
+      const cached = await readLyricsCache(db, key)
+      if (cached) {
+        return c.json({
+          versions: cached.versions,
+          lyrics: cached.versions[0] ?? null,
+          artist,
+          title,
+          source: cached.source,
+          cached: true,
+        })
+      }
+    }
     const found = await findLyrics(title, artist)
+    if (db) await writeLyricsCache(db, key, title, artist, found)
     // `lyrics` stays the first version so older clients keep working; `versions` is
     // what the panel switches between.
     return c.json(
@@ -682,6 +778,55 @@ export function createApp(
           }
         : { versions: [], lyrics: null },
     )
+  })
+
+  // Fill the lyrics cache for the same-origin app: the built-in catalogue sends its
+  // titles here once, so every song's words are already in D1 before anyone opens
+  // them. Existing cache rows are skipped so a re-run costs nothing.
+  app.post('/api/lyrics/warm', async (c) => {
+    if (!enforceRateLimit(c, 'lyrics-warm', 6))
+      return c.json({ error: 'Rate limit exceeded.' }, 429)
+    const origin = appOrigin(c.req.raw, c.env)
+    if (!isSameOriginRequest(c.req.raw, origin))
+      return c.json({ error: 'Cross-origin request refused.' }, 403)
+    const db = c.env.DB
+    if (!db) return c.json({ error: 'This app is still being set up.' }, 503)
+    await ensureSchema(db)
+    const body = (await c.req.json().catch(() => null)) as { songs?: unknown } | null
+    const entries = Array.isArray(body?.songs) ? body!.songs.slice(0, 40) : []
+    const songs = entries
+      .map((entry) => {
+        const item = entry as Record<string, unknown>
+        const title = typeof item?.title === 'string' ? item.title.trim().slice(0, 120) : ''
+        const artist = typeof item?.artist === 'string' ? item.artist.trim().slice(0, 120) : ''
+        return { title, artist }
+      })
+      .filter((song) => song.title)
+    let alreadyCached = 0
+    let fetched = 0
+    let missing = 0
+    // A handful in flight at once: the whole catalogue finishes in seconds instead
+    // of waiting out one provider round-trip per song.
+    const queue = [...songs]
+    await Promise.all(
+      Array.from({ length: Math.min(5, queue.length) }, async () => {
+        for (let song = queue.shift(); song; song = queue.shift()) {
+          const key = lyricsCacheKey(song.title, song.artist)
+          if (await readLyricsCache(db, key)) {
+            alreadyCached++
+            continue
+          }
+          const found = await findLyrics(song.title, song.artist)
+          if (found) {
+            await writeLyricsCache(db, key, song.title, song.artist, found)
+            fetched++
+          } else {
+            missing++
+          }
+        }
+      }),
+    )
+    return c.json({ ok: true, total: songs.length, alreadyCached, fetched, missing })
   })
 
   // Authenticated song routes

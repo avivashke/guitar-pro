@@ -458,3 +458,96 @@ html[data-a11y-font="true"] {
   background: rgba(246, 196, 83, 0.05);
   border-radius: 6px;
 }
+
+/* ---------- Mobile ---------- */
+@media (max-width: 640px) {
+  main { padding: 14px 12px 28px; }
+  .header-shell { padding: 0 12px; }
+  header { gap: 8px; padding: 10px 0; }
+  .wordmark { font-size: 18px; }
+  /* The nav scrolls sideways instead of wrapping into the content. */
+  .nav {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .nav::-webkit-scrollbar { display: none; }
+  .nav button { white-space: nowrap; min-height: 40px; }
+  .account { width: 100%; justify-content: space-between; }
+  .intro { margin: 20px 0 14px; }
+  h1 { font-size: clamp(24px, 8vw, 34px); }
+  h2 { font-size: 16px; }
+
+  .search-bar { flex-wrap: wrap; }
+  .search-bar input { flex: 1 1 100%; min-height: 44px; }
+  .search-bar button { flex: 1 1 auto; min-height: 44px; }
+
+  .song-header { align-items: flex-start; }
+  .song-meta { gap: 10px; }
+  .song-meta input { width: 76px; min-height: 40px; }
+  .song-actions { width: 100%; flex-wrap: wrap; }
+  .song-actions button { flex: 1 1 auto; min-height: 40px; }
+
+  /* The sheet is the thing you read on a phone: tighter padding, smaller type,
+     but the chord row still sits above its lyric. */
+  .chord-sheet { font-size: 12.5px; padding: 10px 10px; line-height: 1.5; }
+  .sheet-line { line-height: 1.95; }
+  .sheet-bars { line-height: 1.8; }
+  .seg-chord { font-size: 12px; top: -1.05em; }
+
+  .drop-zone { padding: 10px 12px; }
+  .drop-zone { min-height: 0; }
+  .upload-preview { padding: 10px 12px; }
+  .jazz-grid { grid-template-columns: 1fr; }
+  .jazz-card { padding: 12px; }
+  .jazz-filters { gap: 6px; }
+  .jazz-filters button { min-height: 38px; }
+
+  .tools-grid { grid-template-columns: 1fr; }
+  .progressions { grid-template-columns: 1fr; }
+  .chord-grid { grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); }
+  .chord-card { padding: 10px 6px; }
+  .positions button { width: 100%; max-width: 320px; }
+
+  .modal { width: 94%; padding: 14px; border-radius: 12px; max-height: 90vh; }
+  .modal-card.legal-modal { width: 96%; padding: 14px; }
+  .chord-modal-grid { gap: 12px; }
+  .modal-header { gap: 8px; }
+  .big-note { font-size: 38px; }
+
+  .song-lyrics { padding: 12px; }
+  .lyrics-head { align-items: flex-start; }
+  .lyrics-langs { margin-left: 0; flex-wrap: wrap; }
+  .lyric-text { font-size: 13px; max-height: 60vh; }
+
+  /* Transport stays reachable above the safe area while the sheet scrolls. */
+  .playalong-controls {
+    gap: 8px;
+    padding: 8px 10px;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    border-radius: 10px;
+  }
+  .transport-btn { min-width: 74px; min-height: 42px; }
+  .playalong-controls .keyboard-hint { display: none; }
+  .playalong-controls .volume-control input { width: 84px; }
+  .big-chord { font-size: 24px; }
+  .playalong-word { font-size: 1rem; margin-left: 6px; }
+  .tl-chord { font-size: 11px; padding: 4px 8px; }
+  .yt-use, .yt-in-use { margin-left: 0; }
+  .yt-item img { width: 80px; height: 45px; }
+
+  .site-footer { padding: 16px 12px 96px; }
+  .consent-banner {
+    left: 12px;
+    right: 12px;
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+    max-width: none;
+    padding: 12px 14px;
+  }
+  .a11y-widget { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); right: 12px; }
+  .a11y-panel { width: calc(100vw - 24px); right: 0; }
+  .chord-hover-tooltip { width: min(190px, calc(100vw - 24px)); }
+  .offset-control { flex-wrap: wrap; }
+}
