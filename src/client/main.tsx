@@ -99,19 +99,57 @@ function parseLyricQuery(raw: string): { title: string; artist: string } {
   return { title: cleanTitle(t), artist: '' }
 }
 
+const LYRICS_CACHE_PREFIX = 'gp:lyrics:v1:'
+
+function lyricsCacheKey(title: string, who: string): string {
+  return LYRICS_CACHE_PREFIX + title.toLowerCase().trim() + '::' + who.toLowerCase().trim()
+}
+
+function isStaleCachedLyrics(title: string, versions: LyricVersion[]): boolean {
+  if (!versions.length) return false
+  const t = title.toLowerCase().replace(/[^a-z0-9]/g, '')
+  if (t !== 'allthethingsyouare') return false
+  const text = versions.map((v) => v.text).join('\n').toLowerCase()
+  return text.includes('lonely walks in the park') || text.includes('every little thing i do')
+}
+
 async function loadLyrics(rawTitle: string, artist = ''): Promise<LyricVersion[]> {
   const parsed = parseLyricQuery(rawTitle)
   const title = parsed.title
   const who = artist || parsed.artist
   if (!title) return []
+  const key = lyricsCacheKey(title, who)
+  // Serve previously fetched words from local storage so a song does not hit the
+  // network on every open.
+  try {
+    const cached = localStorage.getItem(key)
+    if (cached) {
+      const parsedVersions = JSON.parse(cached) as LyricVersion[]
+      if (Array.isArray(parsedVersions) && parsedVersions.length && !isStaleCachedLyrics(title, parsedVersions)) {
+        return parsedVersions.filter(
+          (version) => version && typeof version.text === 'string' && version.text.trim(),
+        )
+      }
+      if (isStaleCachedLyrics(title, parsedVersions)) localStorage.removeItem(key)
+    }
+  } catch {
+    // Ignore corrupt cache entries and fall through to the network.
+  }
   try {
     const r = await request<{ versions?: LyricVersion[]; lyrics?: LyricVersion | null }>(
       `/api/lyrics?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(who)}`,
     )
-    const versions = r.versions ?? (r.lyrics ? [r.lyrics] : [])
-    return versions.filter(
+    const versions = (r.versions ?? (r.lyrics ? [r.lyrics] : [])).filter(
       (version) => version && typeof version.text === 'string' && version.text.trim(),
     )
+    if (versions.length) {
+      try {
+        localStorage.setItem(key, JSON.stringify(versions))
+      } catch {
+        // Storage may be full or unavailable; the words still show this session.
+      }
+    }
+    return versions
   } catch {
     return []
   }
