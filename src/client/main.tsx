@@ -1156,7 +1156,15 @@ function App() {
   const displayedBody = currentSong ? (transpose !== 0 ? transposeSheet(currentSong.body, transpose) : currentSong.body) : ''
   // Language buttons switch between the versions a song was found in; the chosen one
   // is also the text the chords are placed over.
-  const lyricVersions = currentSong?.lyrics ?? []
+  // While the online lookup is still running, fall back to the words the sheet
+  // already carries so lyrics are shown by default instead of a blank panel.
+  const sheetLyricsFallback = currentSong ? sheetLyrics(currentSong.body) : null
+  const lyricVersions =
+    currentSong?.lyrics && currentSong.lyrics.length
+      ? currentSong.lyrics
+      : sheetLyricsFallback
+        ? [{ lang: sheetLyricsFallback.lang, text: sheetLyricsFallback.text, source: 'sheet' as const }]
+        : []
   const activeLyric =
     lyricVersions.find((version) => version.lang === lyricsLang) ?? lyricVersions[0] ?? null
   // A sheet with only changes and a separate lyrics block become one sing-along
@@ -1337,7 +1345,7 @@ function App() {
             )}
             {activeLyric ? (
               chordedLyrics ? (
-                <details className="raw-text">
+                <details className="raw-text" open>
                   <summary>Original lyrics text</summary>
                   <pre className="lyric-text">{activeLyric.text}</pre>
                 </details>

@@ -239,6 +239,42 @@ async function findLyrics(title: string, artist = ''): Promise<LyricsHit | null>
   return null
 }
 
+// Extract the words a chord sheet already carries, so they can be saved and shown
+// even when no online source has them. Mirrors the client's sheetLyrics logic.
+function deriveLyricsFromBody(body: string): { lang: string; text: string } | null {
+  const lines: string[] = []
+  for (const raw of body.split('\n')) {
+    const line = raw.trim()
+    if (!line) {
+      lines.push('')
+      continue
+    }
+    if (/^\[[^\]]+\]$/.test(line)) continue
+    const words = line
+      .replace(/\[[^\]]*\]/g, '')
+      .replace(/\([A-G][#b]?[^)]*\)/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (!words) continue
+    const tokens = words.split(/\s+/)
+    const allChords = tokens.every(
+      (token) =>
+        /^[A-G][#b]?(maj|min|m|M|dim|aug|sus|add|7|9|11|13|6|4|2|b|#|\/)*$/i.test(token) ||
+        /^[|.:,;·%\-–—/\\]+$/.test(token),
+    )
+    if (allChords && tokens.length > 0) continue
+    if (/^(intro|verse|chorus|pre[- ]?chorus|bridge|outro|solo|interlude|instrumental|tag|hook|refrain|coda|riff|breakdown)\b/i.test(words)) continue
+    if ((words.match(/\p{L}{2,}/gu) ?? []).length === 0) continue
+    lines.push(words)
+  }
+  const text = lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  if (!/[\p{L}]{3,}/u.test(text)) return null
+  const hebrew = (text.match(/[\u0590-\u05FF]/g) ?? []).length
+  const letters = text.replace(/[^\p{L}]/gu, '')
+  const lang = letters && hebrew / letters.length >= 0.3 ? 'he' : 'en'
+  return { text, lang }
+}
+
 const GUEST_COOKIE = 'gp_guest'
 const GUEST_ID = /^[0-9a-f-]{36}$/i
 const MAX_FETCH_BYTES = 2 * 1024 * 1024
@@ -712,7 +748,11 @@ export function createApp(
             typeof (l as { lang?: unknown }).lang === 'string' &&
             typeof (l as { text?: unknown }).text === 'string',
         )
-      : undefined
+      : body.lyrics === undefined
+        ? (deriveLyricsFromBody(songBody)
+            ? [deriveLyricsFromBody(songBody)!].map((d) => ({ lang: d.lang, text: d.text, source: 'sheet' }))
+            : undefined)
+        : undefined
     const now = Date.now()
     const song = {
       id: crypto.randomUUID(),
@@ -836,12 +876,18 @@ export function createApp(
 
       // Attach the words when they exist online, so the saved song pairs its
       // chords with the lyrics.
-      let lyrics: { lang: string; text: string }[] | null = null
+      let lyrics: { lang: string; text: string; source?: string }[] | null = null
       try {
         const found = await findLyrics(title)
         if (found) lyrics = found.versions
       } catch {
         // keep the import when the lyrics service is unreachable
+      }
+      // If no online words were found but the sheet itself carries lyrics, save
+      // those so they are displayed by default.
+      if (!lyrics) {
+        const derived = deriveLyricsFromBody(text)
+        if (derived) lyrics = [{ lang: derived.lang, text: derived.text, source: 'sheet' }]
       }
 
       const now = Date.now()
@@ -913,6 +959,8 @@ export function createApp(
     const songBody = body.body !== undefined ? String(body.body).trim() : existing.body
     if (!title) return c.json({ error: 'Title required.' }, 400)
     if (!songBody) return c.json({ error: 'Body required.' }, 400)
+    const derivedForUpdate =
+      body.lyrics === undefined && existing.lyrics === null ? deriveLyricsFromBody(songBody) : null
     const now = Date.now()
     const row = await c
       .get('db')
@@ -927,7 +975,11 @@ export function createApp(
         body.bpm !== undefined ? (typeof body.bpm === 'number' ? body.bpm : null) : existing.bpm,
         body.timeSignature !== undefined ? (body.timeSignature ? String(body.timeSignature).trim().slice(0, 20) : null) : existing.time_signature,
         songBody,
-        body.lyrics !== undefined ? JSON.stringify(body.lyrics) : existing.lyrics,
+        body.lyrics !== undefined
+          ? JSON.stringify(body.lyrics)
+          : derivedForUpdate
+            ? JSON.stringify([{ lang: derivedForUpdate.lang, text: derivedForUpdate.text, source: 'sheet' }])
+            : existing.lyrics,
         body.source !== undefined ? (body.source ? String(body.source).trim().slice(0, 100) : null) : existing.source,
         body.sourceUrl !== undefined ? (body.sourceUrl ? String(body.sourceUrl).trim().slice(0, 500) : null) : existing.source_url,
         body.audioUrl !== undefined ? (body.audioUrl ? String(body.audioUrl).trim().slice(0, 500) : null) : existing.audio_url,
@@ -1567,20 +1619,25 @@ export function createApp(
 
       if (existing) {
         // Same page: refresh the sheet in place and keep its folder and play-along.
+        // Lyrics are re-derived from the (possibly changed) body so they stay in sync.
+        const derived = deriveLyricsFromBody(sheet)
+        const lyricsJson = derived ? JSON.stringify([{ lang: derived.lang, text: derived.text, source: 'sheet' }]) : null
         await c
           .get('db')
-          .prepare('UPDATE songs SET title = ?, artist = ?, body = ?, updated_at = ? WHERE id = ? AND owner_sub = ?')
-          .bind(title, artist, sheet, now, existing.id, owner)
+          .prepare('UPDATE songs SET title = ?, artist = ?, body = ?, lyrics = ?, updated_at = ? WHERE id = ? AND owner_sub = ?')
+          .bind(title, artist, sheet, lyricsJson, now, existing.id, owner)
           .run()
         updatedTitles.push(title)
         continue
       }
 
+      const derivedInsert = deriveLyricsFromBody(sheet)
+      const lyricsJsonInsert = derivedInsert ? JSON.stringify([{ lang: derivedInsert.lang, text: derivedInsert.text, source: 'sheet' }]) : null
       await c
         .get('db')
         .prepare(
-          `INSERT INTO songs (id, owner_sub, title, artist, body, source, source_url, folder_id, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO songs (id, owner_sub, title, artist, body, lyrics, source, source_url, folder_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           crypto.randomUUID(),
@@ -1588,6 +1645,7 @@ export function createApp(
           title,
           artist,
           sheet,
+          lyricsJsonInsert,
           'onenote-export',
           sourceUrl,
           folderId,
