@@ -882,6 +882,62 @@ function ChordSheet({
   )
 }
 
+// Capo and transpose used to be bare number fields whose value the sheet ignored.
+// A stepper makes each one a real control, and the note under the sheet says what
+// the guitar actually sounds like.
+function ShiftStepper({
+  label,
+  value,
+  min,
+  max,
+  onChange,
+}: {
+  label: string
+  value: number
+  min: number
+  max: number
+  onChange: (value: number) => void
+}) {
+  const id = `shift-${label.toLowerCase()}`
+  return (
+    <div className="shift-control">
+      <span className="shift-label" id={`${id}-label`}>{label}</span>
+      <div className="shift-buttons" role="group" aria-labelledby={`${id}-label`}>
+        <button
+          type="button"
+          className="quiet"
+          aria-label={`${label} one lower`}
+          disabled={value <= min}
+          onClick={() => onChange(Math.max(min, value - 1))}
+        >
+          −
+        </button>
+        <input
+          type="number"
+          value={value}
+          min={min}
+          max={max}
+          aria-label={label}
+          onChange={(e) => {
+            const next = Number(e.target.value)
+            if (Number.isFinite(next))
+              onChange(Math.min(max, Math.max(min, Math.round(next))))
+          }}
+        />
+        <button
+          type="button"
+          className="quiet"
+          aria-label={`${label} one higher`}
+          disabled={value >= max}
+          onClick={() => onChange(Math.min(max, value + 1))}
+        >
+          +
+        </button>
+      </div>
+    </div>
+  )
+}
+
 // ---------- Main App ----------
 function App() {
   const [session, setSession] = useState<Session | null>(null)
@@ -1160,7 +1216,7 @@ function App() {
         title: currentSong.title,
         artist: currentSong.artist,
         key: currentSong.key,
-        capo: currentSong.capo,
+        capo: capoFret,
         bpm: currentSong.bpm,
         timeSignature: currentSong.timeSignature,
         body: currentSong.body,
@@ -1460,7 +1516,15 @@ function App() {
       (!israeliFilter ||
         (s.title + ' ' + s.artist + ' ' + s.style).toLowerCase().includes(israeliFilter)),
   ).sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
-  const displayedBody = currentSong ? (transpose !== 0 ? transposeSheet(currentSong.body, transpose) : currentSong.body) : ''
+  // A capo shortens the strings, so the shapes are fingered that many semitones below
+  // the sounding key: the sheet moves down by the capo and up by the transpose.
+  const capoFret = Math.min(12, Math.max(0, Math.round(capo)))
+  const semitones = transpose - capoFret
+  const displayedBody = currentSong && semitones !== 0 ? transposeSheet(currentSong.body, semitones) : currentSong?.body ?? ''
+  const writtenKey = (currentSong?.key ?? '').trim()
+  const keyIsChord = writtenKey !== '' && isChordToken(writtenKey)
+  const soundingKey = keyIsChord ? transposeChord(writtenKey, transpose) : writtenKey
+  const shapeKey = keyIsChord ? transposeChord(writtenKey, semitones) : writtenKey
   // Language buttons switch between the versions a song was found in; the chosen one
   // is also the text the chords are placed over.
   // While the online lookup is still running, fall back to the words the sheet
@@ -1598,9 +1662,19 @@ function App() {
           </div>
           <div className="song-meta">
             <label>Key <input value={currentSong.key || ''} onChange={(e) => setCurrentSong({ ...currentSong, key: e.target.value })} /></label>
-            <label>Capo <input type="number" value={capo} onChange={(e) => setCapo(Number(e.target.value) || 0)} /></label>
-            <label>Transpose <input type="number" value={transpose} onChange={(e) => setTranspose(Number(e.target.value) || 0)} /></label>
+            <ShiftStepper label="Capo" value={capoFret} min={0} max={12} onChange={setCapo} />
+            <ShiftStepper label="Transpose" value={transpose} min={-11} max={11} onChange={setTranspose} />
           </div>
+          {(soundingKey || capoFret > 0 || transpose !== 0) && (
+            <p className="song-key-note" aria-live="polite">
+              {soundingKey ? `Sounding key: ${soundingKey}.` : 'Key not set.'}
+              {capoFret > 0
+                ? ` Capo ${capoFret}: the sheet shows the shapes you finger, as if the song were in ${shapeKey || 'the written key'}.`
+                : transpose !== 0
+                  ? ' The chord sheet and play-along follow this key.'
+                  : ''}
+            </p>
+          )}
           <ChordSheet
             text={sheetBody}
             onChordClick={setChordModal}

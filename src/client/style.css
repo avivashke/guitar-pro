@@ -42,6 +42,13 @@ button.active { background: #4a7a5a; }
 .song-meta label { display: flex; flex-direction: column; font-size: 12px; color: #8a9a7a; }
 .song-meta input { width: 90px; }
 .song-actions { display: flex; gap: 8px; }
+/* Capo and transpose read as one control each: a label, a −/value/+ row. */
+.shift-control { display: flex; flex-direction: column; font-size: 12px; color: #8a9a7a; }
+.shift-label { margin-bottom: 3px; }
+.shift-buttons { display: inline-flex; align-items: center; gap: 2px; }
+.shift-buttons button { min-width: 36px; min-height: 36px; padding: 0 8px; font-size: 17px; line-height: 1; border: 1px solid #2a2f2a; border-radius: 8px; background: #1a1f1a; color: #d4a574; }
+.shift-buttons input { width: 48px; text-align: center; }
+.song-key-note { font-size: 12.5px; color: #a7b897; margin: -2px 0 12px; }
 .chord-sheet { font-family: 'Menlo', monospace; font-size: 14px; line-height: 1.6; padding: 16px; background: #161a16; border-radius: 12px; border: 1px solid #2a2f2a; white-space: pre-wrap; }
 .sheet-line { min-height: 1.4em; }
 .chord-line { color: #d4a574; font-weight: 600; margin: 2px 0; }
@@ -501,6 +508,8 @@ html[data-a11y-font="true"] {
   .song-header { align-items: flex-start; }
   .song-meta { gap: 10px; }
   .song-meta input { width: 76px; min-height: 40px; }
+  .shift-buttons button { min-width: 44px; min-height: 44px; }
+  .shift-buttons input { width: 52px; min-height: 44px; }
   .song-actions { width: 100%; flex-wrap: wrap; }
   .song-actions button { flex: 1 1 auto; min-height: 40px; }
 

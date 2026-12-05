@@ -376,23 +376,78 @@ function detectBarres(frets: (number | 'x')[], base: number): { fret: number; fr
 }
 
 // Transpose
+// Guitar charts are read in Db, Eb, F#, Ab and Bb, not in their sharp twins — only F#
+// is a sharp key players actually see. A chord written with a flat (or a sharp) keeps
+// that spelling after the move, so "Bb" up two is "C" and "C" down two is "Bb".
+function spellTransposed(index: number, prefer: 'sharp' | 'flat' | 'auto'): string {
+  const i = ((index % 12) + 12) % 12
+  if (prefer === 'sharp') return NOTE_NAMES[i]
+  if (prefer === 'flat') return NOTE_NAMES_FLAT[i]
+  return i === 6 ? 'F#' : NOTE_NAMES_FLAT[i]
+}
+
 export function transposeChord(name: string, semitones: number): string {
   const p = parseChord(name)
   if (!p) return name
   const ri = noteIndex(p.root)
   if (ri < 0) return name
-  const newRoot = NOTE_NAMES[(ri + semitones + 120) % 12]
+  const prefer = p.root.includes('b') ? 'flat' : p.root.includes('#') ? 'sharp' : 'auto'
+  const newRoot = spellTransposed(ri + semitones, prefer)
   let bassPart = ''
   if (p.bass) {
     const bi = noteIndex(p.bass)
-    if (bi >= 0) bassPart = '/' + NOTE_NAMES[(bi + semitones + 120) % 12]
+    if (bi >= 0) bassPart = '/' + spellTransposed(bi + semitones, prefer)
   }
   return newRoot + p.quality.suffix + bassPart
 }
 
+// Bars, repeat marks and punctuation that live on a chord line but are not chords.
+const SHEET_BARS = /^[|:;,·.\-–—%]+$/
+const SHEET_REPEAT = /^\(?\d+\s*x\)?$|^x\d+$/i
+
+function transposeChordTokens(line: string, semitones: number): string {
+  const parts = line.split(/(\s+)/)
+  const tokens = parts.filter((part) => part && !/^\s+$/.test(part))
+  if (!tokens.length) return line
+  // Only a line made of chords, bars and repeat marks is transposed. One lyric word
+  // ("A man is born") or a metadata line ("Capo II") leaves the line untouched.
+  const transposable = tokens.every(
+    (token) =>
+      SHEET_BARS.test(token) ||
+      SHEET_REPEAT.test(token) ||
+      isChordToken(token.replace(/^[|:;,·]+/, '').replace(/[|:;,·]+$/, '')),
+  )
+  if (!transposable) return line
+  if (!tokens.some((token) => isChordToken(token.replace(/^[|:;,·]+/, '').replace(/[|:;,·]+$/, ''))))
+    return line
+  return parts
+    .map((part) => {
+      if (!part || /^\s+$/.test(part)) return part
+      // Keep the bar lines and separators exactly where the writer put them.
+      const match = part.match(/^([|:;,·]*)([\s\S]*?)([|:;,·]*)$/)
+      if (!match) return part
+      const [, lead, core, tail] = match
+      return isChordToken(core) ? lead + transposeChord(core, semitones) + tail : part
+    })
+    .join('')
+}
+
+// A sheet holds chords in two shapes: ChordPro inline brackets (`[Am]word`) and chord
+// lines (`Am  F  C`). Both move together, otherwise transposing a plain-text chart
+// silently did nothing.
 export function transposeSheet(text: string, semitones: number): string {
-  // replace chord tokens in brackets or standalone? We'll replace bracketed chords [Am] and also inline chords.
-  return text.replace(/\[([^\]]+)\]/g, (_, c) => '[' + transposeChord(c, semitones) + ']')
+  const shift = Math.round(semitones)
+  if (!shift) return text
+  return text
+    .split('\n')
+    .map((line) => {
+      if (line.includes('['))
+        return line.replace(/\[([^\]]+)\]/g, (match, chord) =>
+          isChordToken(chord.trim()) ? `[${transposeChord(chord.trim(), shift)}]` : match,
+        )
+      return transposeChordTokens(line, shift)
+    })
+    .join('\n')
 }
 
 // Theory text generator
