@@ -735,7 +735,14 @@ function App() {
   // Any song that opens without words is looked up once, on its own.
   useEffect(() => {
     if (view !== 'song' || !currentSong) return
-    if (currentSong.lyrics?.length) {
+    const stale = isStaleWrongLyrics(currentSong, currentSong.lyrics)
+    if (stale) {
+      // Drop the stale cached words and the "already tried" marker so the
+      // corrected lookup runs again.
+      lyricsTriedRef.current.delete(lyricsKeyFor(currentSong))
+      setCurrentSong((cur) => (cur && cur.id === currentSong.id ? { ...cur, lyrics: [] } : cur))
+    }
+    if (currentSong.lyrics?.length && !stale) {
       setLyricsStatus('idle')
       // A song saved before versions existed still gains the sheet's own language,
       // without another network lookup.
@@ -748,7 +755,7 @@ function App() {
       }
       return
     }
-    void attachLyrics(currentSong)
+    void attachLyrics(currentSong, stale)
   }, [view, currentSong?.id, currentSong?.title, currentSong?.artist, currentSong?.lyrics?.length])
 
   const enabled = Boolean(loaded && session?.user && session.database)
@@ -924,6 +931,19 @@ function App() {
   // lyrics once and keeps them, so opening the document is the whole interaction.
   function lyricsKeyFor(song: Song): string {
     return `${song.id}::${song.title.toLowerCase()}::${(song.artist ?? '').toLowerCase()}`
+  }
+
+  // A previous (buggy) version of the lookup returned the wrong song for this
+  // title — the Dion/The Belmonts pop tune instead of the Jerome Kern/Oscar
+  // Hammerstein standard. Treat any cached lyrics carrying that version's
+  // signature lines as stale so they are re-fetched from the (now corrected)
+  // endpoint instead of being shown forever.
+  function isStaleWrongLyrics(song: Song, lyrics: LyricVersion[] | undefined): boolean {
+    if (!lyrics?.length) return false
+    const t = song.title.toLowerCase().replace(/[^a-z0-9]/g, '')
+    if (t !== 'allthethingsyouare') return false
+    const text = lyrics.map((v) => v.text).join('\n').toLowerCase()
+    return text.includes('lonely walks in the park') || text.includes('every little thing i do')
   }
 
   async function attachLyrics(song: Song, force = false) {

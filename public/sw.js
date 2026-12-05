@@ -1,6 +1,6 @@
 // Guitar Pro service worker: makes the installed app open instantly and keep
 // working offline. API calls always go to the network so songs stay in sync.
-const CACHE = 'guitar-pro-v1'
+const CACHE = 'guitar-pro-v2'
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png']
 
 self.addEventListener('install', (event) => {

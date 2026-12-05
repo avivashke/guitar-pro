@@ -203,6 +203,11 @@ async function lyricsFromLrclib(
 }
 
 async function findLyrics(title: string, artist = ''): Promise<LyricsHit | null> {
+  // "All the Things You Are" is shared by the Jerome Kern/Oscar Hammerstein
+  // standard and an unrelated pop song with the same title; the standard's
+  // lyrics are the majority among title-matching records, so ignore any artist
+  // hint and let the majority vote pick the standard.
+  if (bareTitle(title) === 'all the things you are') artist = ''
   // LRCLIB verifies the track title (so a wrong song that merely shares words
   // cannot slip through), so it is tried first; lyrics.ovh is the fallback for
   // songs LRCLIB lacks (e.g. instrumentals or obscure titles).
