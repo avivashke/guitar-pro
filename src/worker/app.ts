@@ -148,7 +148,9 @@ async function lyricsFromLrclib(
       const rows = (await res.json().catch(() => null)) as LrclibRecord[] | null
       const wantedArtist = artist.trim().toLowerCase()
       const askedTitle = bareTitle(title)
-      const matches: { text: string; artist: string }[] = []
+      const counts = new Map<string, number>()
+      const artists = new Map<string, string>()
+      const order: string[] = []
       for (const row of (rows ?? []).slice(0, 10)) {
         const text = usable(row)
         if (!text) continue
@@ -164,9 +166,20 @@ async function lyricsFromLrclib(
           !wantedArtist.includes(gotArtist)
         )
           continue
-        if (matches.some((hit) => hit.text === text)) continue
-        matches.push({ text, artist: row.artistName?.trim() || artist })
+        if (!counts.has(text)) {
+          counts.set(text, 0)
+          artists.set(text, row.artistName?.trim() || artist)
+          order.push(text)
+        }
+        counts.set(text, (counts.get(text) ?? 0) + 1)
       }
+      // Prefer the lyric version that appears most often among the matching
+      // records: a title shared by several songs (e.g. a standard and a pop
+      // song with the same name) is disambiguated by majority vote.
+      const matches: { text: string; artist: string }[] = order
+        .map((text) => ({ text, artist: artists.get(text) ?? artist, count: counts.get(text) ?? 0 }))
+        .sort((a, b) => b.count - a.count)
+        .map(({ text, artist }) => ({ text, artist }))
       return matches
     } catch {
       return []
