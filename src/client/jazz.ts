@@ -90,21 +90,24 @@ C
     style: 'Bossa nova',
     form: 'AABA 32 bars',
     category: 'bossa',
-    body: `A1
-| [Fmaj7] | [Fmaj7] | [Fm7] | [Bb7] |
-| [Ebmaj7] | [Ebmaj7] | [Am7] | [D7] |
+    body: `A
+| [Fmaj7] | [Fmaj7] | [G7#11] | [G7#11] |
+| [Gm7] | [C7] | [Am7b5] | [D7b9] |
+| [Gm7] | [Bbm6] | [Fmaj7] | [E7#9] |
+| [Amaj7] | [Bb07] | [Bm7] | [E7] |
 
-A2
-| [Gm7] | [Gm7] | [C7] | [C7] |
-| [Fmaj7] | [Fmaj7] | [Gm7] | [C7] |
+A
+| [Fmaj7] | [Fmaj7] | [G7#11] | [G7#11] |
+| [Gm7] | [C7] | [Am7b5] | [D7b9] |
+| [Gm7] | [Bbm6] | [Fmaj7] | [Dm7] |
+| [G7] | [G7] | [Eb7] | [Eb7] |
+| [G7] | [Gm7] [C7] | [F6] | [C7] |
 
-B (up a half step)
-| [Gbmaj7] | [Gbmaj7] | [Gbm7] | [B7] |
-| [Emaj7] | [Emaj7] | [Bbm7] | [Eb7] |
-
-A3
-| [Abm7] | [Abm7] | [Db7] | [Db7] |
-| [Gbmaj7] | [Gbmaj7] | [Abm7] | [Db7] |`,
+B
+| [Amaj7] | [Bb07] | [Bm7] | [E7] |
+| [Amaj7] | [F#m7] | [Bm7] | [E7] |
+| [Cmaj7] | [C#07] | [Dm7] | [G7] |
+| [Gm7] | [Ebm6] | [G7] | [C7b9] |`,
   },
   {
     slug: 'wave',
@@ -115,21 +118,25 @@ A3
     style: 'Bossa nova',
     form: 'AABA 32 bars',
     category: 'bossa',
-    body: `A1
-| [Dmaj7] | [Dmaj7] | [D7] | [D7] |
-| [G7] | [G7] | [Gm7] | [C7] |
+    body: `A
+| [Dmaj7] | [Bm7] | [Em7] | [A7] |
+| [Dmaj7] | [Dm7] | [G7] | [Cmaj7] |
+| [Cm7] | [F7] | [Bbmaj7] | [Bbmaj7] |
 
-A2
-| [Fmaj7] | [Fmaj7] | [Fm7] | [Bb7] |
-| [Ebmaj7] | [Ebmaj7] | [Em7] | [A7] |
+A
+| [Dmaj7] | [Bm7] | [Em7] | [A7] |
+| [Dmaj7] | [Dm7] | [G7] | [Cmaj7] |
+| [Cm7] | [F7] | [Bbmaj7] | [Bbmaj7] |
 
 B
-| [Dmaj7] | [Dmaj7] | [Am7] | [D7] |
-| [Gmaj7] | [Gmaj7] | [Gm7] | [C7] |
+| [Em7] | [A7] | [Dmaj7] | [Dmaj7] |
+| [F] | [B7] | [Em7] | [A7] |
+| [Dmaj7] | [Dmaj7] | [C7sus4] | [C7sus4] |
 
-A3
-| [Fmaj7] | [Fmaj7] | [Fm7] | [Bb7] |
-| [Ebmaj7] | [Em7] [A7] | [Dmaj7] | [Dmaj7] |`,
+A
+| [Dmaj7] | [Bm7] | [Em7] | [A7] |
+| [Dmaj7] | [Dm7] | [G7] | [Cmaj7] |
+| [Cm7] | [F7] | [Bbmaj7] | [Dmaj7] |`,
   },
   {
     slug: 'how-insensitive',
@@ -140,21 +147,21 @@ A3
     style: 'Bossa nova',
     form: 'AABA 32 bars',
     category: 'bossa',
-    body: `A1
-| [Dm7] | [C#dim7] | [Cm6] | [Bbmaj7] |
-| [Bm7b5] | [Bb7] | [Am7] | [A7] |
+    body: `A
+| [Dm7] | [C#dim7] | [Cm6] | [Bm7b5] |
+| [Bbmaj7] | [Ebmaj7] | [Em7b5] | [A7#5] |
 
-A2
-| [Dm7] | [C#dim7] | [Cm6] | [Bbmaj7] |
-| [Bm7b5] | [Bb7] | [Am7] | [D7] |
+A
+| [Dm7] | [C#dim7] | [Cm6] | [Bm7b5] |
+| [Bbmaj7] | [Ebmaj7] | [Em7b5] | [A7#5] |
 
 B
-| [Gm7] | [Gm7] | [Dm7] | [Dm7] |
-| [E7] | [E7] | [A7] | [A7] |
+| [Bbmaj7] | [Bbmaj7] | [Ebmaj7] | [Ebmaj7] |
+| [Em7b5] | [A7b9] | [Dm7] | [G7#5] |
 
-A3
-| [Dm7] | [C#dim7] | [Cm6] | [Bbmaj7] |
-| [Bm7b5] | [Bb7] | [Am7] [A7] | [Dm7] |`,
+A
+| [Dm7] | [C#dim7] | [Cm6] | [Bm7b5] |
+| [Bbmaj7] | [Ebmaj7] | [Em7b5] | [A7#5] |`,
   },
   {
     slug: 'chega-de-saudade',
@@ -165,21 +172,21 @@ A3
     style: 'Samba canção',
     form: 'AABA 32 bars',
     category: 'bossa',
-    body: `A1
-| [Dm7] | [Dm7/C#] | [Dm7/C] | [Bm7b5] |
-| [Bb7] | [A7] | [Dm7] | [A7] |
+    body: `A
+| [Dm] | [Dm/C] | [Bdim] | [Bbm6] |
+| [A7b13] | [Dm7] | [Eb7/9] | [Dm7] |
 
-A2
-| [Dm7] | [Dm7/C#] | [Dm7/C] | [Bm7b5] |
-| [Bb7] | [A7] | [Dm7] | [Dm7] |
+A
+| [E7] | [Am7] | [Bb6/9] | [A7] |
+| [A7b13] | [Dm] | [Dm/C] | [Bdim] |
 
 B
-| [Gm7] | [Gm7] | [Dm7] | [Dm7] |
-| [E7] | [E7] | [A7] | [A7] |
+| [Dmaj7] | [B7] | [Em7] | [A7] |
+| [D°] | [D6] | [D6] | [D6] |
 
-A3
-| [Dm7] | [Dm7/C#] | [Dm7/C] | [Bm7b5] |
-| [Bb7] | [A7] | [Dm7] | [Dm7] |`,
+A
+| [Dm] | [Dm/C] | [Bdim] | [Bbm6] |
+| [A7b13] | [Dm7] | [Eb7/9] | [Dm] |`,
   },
   {
     slug: 'one-note-samba',
@@ -190,46 +197,46 @@ A3
     style: 'Samba',
     form: 'AABA 32 bars',
     category: 'bossa',
-    body: `A1
-| [Bbmaj7] | [Bbmaj7] | [Cm7] | [F7] |
-| [Bbmaj7] | [Bbmaj7] | [Cm7] | [F7] |
+    body: `A
+| [Bb6] | [F7] | [Eb7] | [Eb7] |
+| [Ebm7] | [Ab7] | [Bb6] | [F7] |
 
-A2
-| [Bbmaj7] | [Bbmaj7] | [Cm7] | [F7] |
-| [Bbmaj7] | [Bbmaj7] | [Cm7] | [F7] |
+A
+| [Bb6] | [F7] | [Eb7] | [Eb7] |
+| [Ebm7] | [Ab7] | [Bb6] | [F7] |
 
 B
-| [Dm7] | [Dm7] | [Gm7] | [C7] |
-| [Cm7] | [F7] | [Bbmaj7] | [F7] |
+| [Fm7] | [Bb7] | [Ebmaj7] | [Ebmaj7] |
+| [Gm7] | [C7] | [F7] | [F7] |
 
-A3
-| [Bbmaj7] | [Bbmaj7] | [Cm7] | [F7] |
-| [Bbmaj7] | [Cm7] [F7] | [Bbmaj7] | [Bbmaj7] |`,
+A
+| [Bb6] | [F7] | [Eb7] | [Eb7] |
+| [Ebm7] | [Ab7] | [Bb6] | [F7] |`,
   },
   {
     slug: 'summer-samba',
     title: 'Summer Samba (Samba de Verão)',
     composer: 'Marcos Valle',
-    key: 'G',
+    key: 'F',
     bpm: 138,
     style: 'Bossa nova',
     form: 'AABA 32 bars',
     category: 'bossa',
-    body: `A1
-| [Gmaj7] | [Gmaj7] | [Bbm7] | [Eb7] |
-| [Am7] | [D7] | [Gmaj7] | [D7] |
+    body: `A
+| [Fmaj7] | [F6] | [Bm7] [E7(9-)] | [Bb7M] |
+| [Bb6] | [Bbm6] [Eb7(9)] | [Am7] [D7(9-)] | [Gm7] |
 
-A2
-| [Gmaj7] | [Gmaj7] | [Bbm7] | [Eb7] |
-| [Am7] | [D7] | [Gmaj7] | [Gmaj7] |
+A
+| [Fmaj7] | [F6] | [Bm7] [E7(9-)] | [Bb7M] |
+| [Bb6] | [Bbm6] [Eb7(9)] | [Am7] [D7(9-)] | [Gm7] |
 
 B
-| [Cmaj7] | [Cmaj7] | [Cm7] | [F7] |
-| [Bbmaj7] | [Bbmaj7] | [Am7] | [D7] |
+| [Cmaj7] | [Cmaj7] | [Cm7] [F7] | [Bbmaj7] |
+| [Bbmaj7] | [Am7] [D7] | [Dm7(9)] | [G7(13)] |
 
-A3
-| [Gmaj7] | [Gmaj7] | [Bbm7] | [Eb7] |
-| [Am7] | [D7] | [Gmaj7] | [Gmaj7] |`,
+A
+| [Fmaj7] | [F6] | [Bm7] [E7(9-)] | [Bb7M] |
+| [Bb6] | [Bbm6] [Eb7(9)] | [Am7] [D7(9-)] | [Fmaj7] |`,
   },
   {
     slug: 'triste',
@@ -240,71 +247,71 @@ A3
     style: 'Bossa nova',
     form: 'AABA 32 bars',
     category: 'bossa',
-    body: `A1
-| [Bbmaj7] | [Bbmaj7] | [Bbm7] | [Eb7] |
-| [Abmaj7] | [Abmaj7] | [Am7b5] | [D7] |
+    body: `A
+| [Bbmaj7] | [Gbmaj7] | [B7b5] | [Bbmaj7] |
+| [Eb7b5] | [Dm7] | [G7] | [Cm7] |
 
-A2
-| [Gm7] | [Gm7] | [C7] | [C7] |
-| [Cm7] | [F7] | [Bbmaj7] | [Bbmaj7] |
+A
+| [Am7] [D7] | [Gm7] | [Em7] [A7] | [Dmaj7] |
+| [Em7] [A7] | [Dm7] [G7] | [Cm7] [F7] | [Bbmaj7] |
 
 B
-| [Am7b5] | [D7] | [Gm7] | [Gm7] |
-| [Cm7] | [F7] | [Bbmaj7] | [Bbmaj7] |
+| [Bbm7] | [Fm7] [Bb7] | [Ebmaj7] | [Ab7b5] |
+| [Dm7] [G7] | [C7] | [Cm7] [F7] | [Bbmaj7] |
 
-A3
-| [Bbmaj7] | [Bbmaj7] | [Bbm7] | [Eb7] |
-| [Abmaj7] | [Gm7] [C7] | [Cm7] [F7] | [Bbmaj7] |`,
+A
+| [Bbmaj7] | [Gbmaj7] | [B7b5] | [Bbmaj7] |
+| [Eb7b5] | [Dm7] | [G7] | [Bbmaj7] |`,
   },
   {
     slug: 'dindi',
     title: 'Dindi',
     composer: 'Antônio Carlos Jobim / Aloysio de Oliveira',
-    key: 'Bb',
+    key: 'C',
     bpm: 122,
     style: 'Bossa nova',
     form: 'AABA 32 bars',
     category: 'bossa',
-    body: `A1
-| [Bbmaj7] | [Bbmaj7] | [Bbm7] | [Eb7] |
-| [Abmaj7] | [Abmaj7] | [Gm7] | [C7] |
+    body: `A
+| [Cmaj7] | [Bbmaj7] | [Amaj7] | [F] |
+| [Bm7] [E7(9-)] | [C7(4/9)] [F7M] | [Fm7M] [Gm7] | [F] [B7(9-)] |
 
-A2
-| [Cm7] | [F7] | [Dm7] | [G7] |
-| [Cm7] | [F7] | [Bbmaj7] | [Bbmaj7] |
+A
+| [Cmaj7] | [Bbmaj7] | [Amaj7] | [F] |
+| [Bm7] [E7(9-)] | [C7(4/9)] [F7M] | [Fm7M] [Gm7] | [F] [B7(9-)] |
 
 B
-| [Ebmaj7] | [Ebmaj7] | [Ebm7] | [Ab7] |
-| [Dbmaj7] | [Dbmaj7] | [Cm7] | [F7] |
+| [Em] | [Em] | [Cm6] | [Cm6] |
+| [F/5-] | [B7(9-)] | [Em] | [Cm6] |
 
-A3
-| [Bbmaj7] | [Bbmaj7] | [Bbm7] | [Eb7] |
-| [Abmaj7] | [Gm7] [C7] | [Cm7] [F7] | [Bbmaj7] |`,
+A
+| [Cmaj7] | [Bbmaj7] | [Amaj7] | [F] |
+| [Bm7] [E7(9-)] | [C7(4/9)] [F7M] | [Fm7M] [Gm7] | [Cmaj7] |`,
   },
   {
     slug: 'meditacao',
     title: 'Meditação (Meditation)',
     composer: 'Antônio Carlos Jobim / Newton Mendonça',
-    key: 'Am',
+    key: 'C',
     bpm: 126,
     style: 'Bossa nova',
     form: 'AABA 32 bars',
     category: 'bossa',
-    body: `A1
-| [Am7] | [Am7] | [Dm7] | [G7] |
-| [Cmaj7] | [Cmaj7] | [Fmaj7] | [E7] |
+    body: `A
+| [C6] | [C6] | [B7sus4] [B7] | [C6] |
+| [C6] | [Em7] [A7b13] | [Dm7] | [Dm7] |
 
-A2
-| [Am7] | [Am7] | [Dm7] | [G7] |
-| [Cmaj7] | [Cmaj7] | [Fmaj7] | [E7] |
+A
+| [Fm6] | [Fm6] | [Em7] [A7b13] | [Dm7] [G7#5] |
+| [Fmaj7] | [Fmaj7] | [Fm6] | [Fm6] |
 
 B
-| [Fmaj7] | [Fmaj7] | [Bm7b5] | [E7] |
-| [Am7] | [Am7] | [Bm7b5] | [E7] |
+| [Em7] | [Eb°7] | [Dm7] | [G7#5] |
+| [Em7] [A7b13] | [Dm7] [G7] | [C6] | [Dm7] [G7] |
 
-A3
-| [Am7] | [Am7] | [Dm7] | [G7] |
-| [Cmaj7] | [Fmaj7] | [Am7] | [Am7] |`,
+A
+| [C6] | [C6] | [B7sus4] [B7] | [C6] |
+| [C6] | [Em7] [A7b13] | [Dm7] | [C6] |`,
   },
   {
     slug: 'so-danco-samba',
@@ -315,21 +322,21 @@ A3
     style: 'Samba',
     form: 'AABA 32 bars',
     category: 'bossa',
-    body: `A1
-| [C6] | [C6] | [Dm7] | [G7] |
-| [C6] | [C6] | [Dm7] [G7] | [C6] |
+    body: `A
+| [C6] | [F7] | [D7] | [D7] |
+| [Dm7] | [G7] | [C6] | [F7] |
 
-A2
-| [C6] | [C6] | [Dm7] | [G7] |
-| [C6] | [C6] | [Dm7] [G7] | [C6] |
+A
+| [C6] | [F7] | [D7] | [D7] |
+| [Dm7] | [G7] | [C6] | [F7] |
 
 B
-| [Fmaj7] | [Fmaj7] | [Fm7] | [Bb7] |
-| [C6] | [A7] | [Dm7] | [G7] |
+| [Gm7] | [C7] | [Fmaj7] | [Fmaj7] |
+| [Am7] | [D7] | [G7] | [G7] |
 
-A3
-| [C6] | [C6] | [Dm7] | [G7] |
-| [C6] | [A7] | [Dm7] [G7] | [C6] |`,
+A
+| [C6] | [F7] | [D7] | [D7] |
+| [Dm7] | [G7] | [C6] | [F7] |`,
   },
   {
     slug: 'manha-de-carnaval',
@@ -340,21 +347,21 @@ A3
     style: 'Bossa nova',
     form: 'ABAB 32 bars',
     category: 'bossa',
-    body: `A1
-| [Am7] | [Am7] | [Bm7b5] | [E7] |
-| [Am7] | [Am7] | [Bm7b5] | [E7] |
+    body: `A
+| [Am] | [Bm7b5] [E7b9] | [Am9] [Am] | [Bm7b5] [E7] |
+| [Am] | [Dm7] [G7] | [Cmaj7] | [Em7b5] [A7b9] |
 
-B1
-| [Am7] | [Am7] | [Dm7] | [Dm7] |
-| [Am7] | [B7] | [E7] | [Am7] |
+B
+| [Dm7] | [G7] | [Cmaj7] | [Fmaj7] |
+| [Bm7b5] | [E7] | [Am9] [Am] | [Bm7b5] [E7] |
 
-A2
-| [Am7] | [Am7] | [Bm7b5] | [E7] |
-| [Am7] | [Am7] | [Bm7b5] | [E7] |
+A
+| [Am] | [Bm7b5] [E7b9] | [Am9] [Am] | [Bm7b5] [E7] |
+| [Am] | [Dm7] [G7] | [Cmaj7] | [Em7b5] [A7b9] |
 
-B2
-| [Am7] | [Am7] | [Dm7] | [Dm7] |
-| [Am7] | [B7] | [E7] | [Am7] |`,
+B
+| [Dm] | [Dm] | [Dm7] [Dm7/C] | [Bm7b5] [E7b9] |
+| [Am] [Am7/G] | [Fmaj7] | [Bm7b5] [E7b9] | [Am] |`,
   },
   {
     slug: 'o-barquinho',
@@ -365,21 +372,17 @@ B2
     style: 'Bossa nova',
     form: 'AABA 32 bars',
     category: 'bossa',
-    body: `A1
-| [Fmaj7] | [Fmaj7] | [Gm7] | [C7] |
-| [Fmaj7] | [Fmaj7] | [Gm7] | [C7] |
+    body: `A
+| [Fmaj7] | [F6] | [Gm7] | [C7] |
+| [Fmaj7] | [F6] | [G°] | [Fmaj7] |
+| [Ebmaj7] | [E6] | [Edim] | [Dbmaj7] |
+| [Gm11] | [F#7b5] | [Am7] [D7b9] | [Gm7] [Gdim] |
 
-A2
-| [Fmaj7] | [Fmaj7] | [Bbmaj7] | [Bbmaj7] |
-| [Am7] | [D7] | [Gm7] | [C7] |
-
-B
-| [Bbmaj7] | [Bbmaj7] | [Bbm7] | [Eb7] |
-| [Fmaj7] | [Dm7] | [Gm7] | [C7] |
-
-A3
-| [Fmaj7] | [Fmaj7] | [Gm7] | [C7] |
-| [Fmaj7] | [D7] | [Gm7] [C7] | [Fmaj7] |`,
+A
+| [Fmaj7] | [F6] | [Gm7] | [C7] |
+| [Fmaj7] | [F6] | [G°] | [Fmaj7] |
+| [Ebmaj7] | [E6] | [Edim] | [Dbmaj7] |
+| [Gm11] | [F#7b5] | [Am7] [D7b9] | [Fmaj7] |`,
   },
   {
     slug: 'aguas-de-marco',
@@ -390,46 +393,46 @@ A3
     style: 'Bossa nova',
     form: 'AABA 32 bars',
     category: 'bossa',
-    body: `A1
-| [Bbmaj7] | [Bbmaj7] | [Bbm7] | [Eb7] |
-| [Abmaj7] | [Abmaj7] | [Am7b5] | [D7] |
+    body: `A
+| [Bb/Ab] | [Gm6] | [Ebm6/Gb] | [Bb7M/F] |
+| [E7(9)] | [Eb7M(9)] | [Ab7(13)] | [Bb6(9)] |
 
-A2
-| [Gm7] | [Gm7] | [Cm7] | [F7] |
-| [Bbmaj7] | [Bbmaj7] | [Gm7] | [C7] |
+A
+| [Bb/Ab] | [Gm6] | [Ebm6/Gb] | [Bb7M/F] |
+| [E7(9)] | [Eb7M(9)] | [Ab7(13)] | [Bb6(9)] |
 
 B
-| [Fm7] | [Bb7] | [Ebmaj7] | [Ebmaj7] |
-| [Am7b5] | [D7] | [Gm7] | [C7] |
+| [Bbsus] [Bb7(9-)] | [Em7b5] | [Ebm6] | [Bb6(9)] |
+| [Bbsus] [Bb7(9-)] | [Em7b5] | [Ebm6] | [Bb6(9)] |
 
-A3
-| [Bbmaj7] | [Bbmaj7] | [Bbm7] | [Eb7] |
-| [Abmaj7] | [Gm7] [C7] | [Cm7] [F7] | [Bbmaj7] |`,
+A
+| [Bb/Ab] | [Gm6] | [Ebm6/Gb] | [Bb7M/F] |
+| [E7(9)] | [Eb7M(9)] | [Ab7(13)] | [Bb6(9)] |`,
   },
   {
     slug: 'berimbau',
     title: 'Berimbau',
     composer: 'Baden Powell / Vinícius de Moraes',
-    key: 'Am',
+    key: 'F',
     bpm: 132,
     style: 'Samba',
     form: 'AABA 32 bars',
     category: 'bossa',
-    body: `A1
-| [Am7] | [Am7] | [Dm7] | [Dm7] |
-| [E7] | [E7] | [Am7] | [Am7] |
+    body: `A
+| [Dm7] | [Am7] | [Dm7] | [Am7] |
+| [Dm7] | [Am7] | [Dm7] [G/D] | [Am7] |
 
-A2
-| [Am7] | [Am7] | [Dm7] | [Dm7] |
-| [E7] | [E7] | [Am7] | [E7] |
+A
+| [Dm7] | [Am7] | [Dm7] | [Am7] |
+| [Dm7] | [Am7] | [Dm7] [G/D] | [Am7] |
 
 B
-| [Am7] | [Dm7] | [Am7] | [Dm7] |
-| [Fmaj7] | [E7] | [Am7] | [E7] |
+| [Gm7] | [C7] | [F7M] | [F7] |
+| [Bb7] | [A7] | [Eb7M(9)] | [Ab7(5-)] |
 
-A3
-| [Am7] | [Am7] | [Dm7] | [Dm7] |
-| [E7] | [E7] | [Am7] | [Am7] |`,
+A
+| [Dm7] | [Am7] | [Dm7] | [Am7] |
+| [Dm7] | [Am7] | [Dm7] [G/D] | [Dm7] |`,
   },
   {
     slug: 'samba-de-orfeu',
@@ -440,21 +443,21 @@ A3
     style: 'Samba',
     form: 'AABA 32 bars',
     category: 'bossa',
-    body: `A1
-| [Bbmaj7] | [Bbmaj7] | [Ebmaj7] | [Ebmaj7] |
-| [F7] | [F7] | [Bbmaj7] | [Bbmaj7] |
+    body: `A
+| [Bbmaj7] | [Bbmaj7] | [Bbmaj7] | [Bbmaj7] |
+| [Bbmaj7] | [Eb7#11] | [Dm7] | [G7] |
 
-A2
-| [Bbmaj7] | [Bbmaj7] | [Ebmaj7] | [Ebmaj7] |
-| [F7] | [F7] | [Bbmaj7] | [Bbmaj7] |
+A
+| [Cm7] | [F7] | [Cm7] | [F7] |
+| [Cm7] | [F7] | [Bb7#11] | [A7] |
 
 B
-| [Ebmaj7] | [Ebmaj7] | [Bbmaj7] | [Bbmaj7] |
-| [Cm7] | [F7] | [Bbmaj7] | [F7] |
+| [Dm7] | [G7] | [Bbmaj7] | [Bbmaj7] |
+| [Ab7#11] | [G7] | [Cm7] | [F7] |
 
-A3
-| [Bbmaj7] | [Bbmaj7] | [Ebmaj7] | [Ebmaj7] |
-| [F7] | [F7] | [Bbmaj7] | [Bbmaj7] |`,
+A
+| [Bbmaj7] | [Bbmaj7] | [Bbmaj7] | [Bbmaj7] |
+| [Bbmaj7] | [Eb7#11] | [Dm7] | [Bbmaj7] |`,
   },
 
   // ---------- American songbook ----------
@@ -467,20 +470,20 @@ A3
     style: 'Ballad',
     form: 'AABA 32 bars',
     category: 'songbook',
-    body: `A1
-| [Fmaj7] | [Fmaj7] | [Fm6] | [Fm6] |
-| [Gm7] | [C7] | [Fmaj7] | [C7] |
+    body: `A
+| [Fmaj7] | [A7b13] | [Gm7] | [D7b13] |
+| [Gm7] | [C7] | [Fmaj7] | [C7#5] |
 
-A2
-| [Fmaj7] | [Fmaj7] | [Fm6] | [Fm6] |
+A
+| [Fmaj7] | [A7b13] | [Gm7] | [D7b13] |
 | [Gm7] | [C7] | [Fmaj7] | [Fmaj7] |
 
 B
-| [Fm7] | [Bb7] | [Ebmaj7] | [Ebmaj7] |
-| [Am7b5] | [D7] | [Gm7] | [C7] |
+| [Gø7] | [C7b9] | [Bbmaj7] | [A7b9] |
+| [Dm7] | [G7] | [Gm7] | [Bbm6] [C7b9] |
 
-A3
-| [Fmaj7] | [Fmaj7] | [Fm6] | [Fm6] |
+A
+| [Fmaj7] | [A7b13] | [Gm7] | [D7b13] |
 | [Gm7] | [C7] | [Fmaj7] | [Fmaj7] |`,
   },
   {
