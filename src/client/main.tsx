@@ -1508,14 +1508,17 @@ function App() {
 
 
   const enabled2 = enabled
-  const jazzFilter = jazzQuery.trim().toLowerCase()
+  // A remembered verse is often typed without its commas, so punctuation is dropped
+  // from both the query and the searchable text.
+  const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim()
+  const jazzFilter = plain(jazzQuery)
   const jazzSongs = JAZZ_SONGS.filter(
     (s) =>
       (jazzCategory === 'all' || s.category === jazzCategory) &&
       (!jazzFilter ||
-        (s.title + ' ' + s.composer + ' ' + s.key + ' ' + s.style)
-          .toLowerCase()
-          .includes(jazzFilter)),
+        plain(
+          s.title + ' ' + s.composer + ' ' + s.key + ' ' + s.style + ' ' + (s.lyrics ?? '') + ' ' + (s.note ?? ''),
+        ).includes(jazzFilter)),
   ).sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }))
   const israeliFilter = israeliQuery.trim().toLowerCase()
   const israeliSongs = ISRAELI_SONGS.filter(

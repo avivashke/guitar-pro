@@ -1318,6 +1318,8 @@ balajú, balajú`,
 Copla
 | [Am] | [E7] | [Am] | [Dm] |
 | [Am] | [E7] | [Am] | [Am] |`,
+    // The third copla is the "no llores, hermana, no" verse, and the despedida after it
+    // is the generic farewell used across the sones.
     lyrics: `Morena de labios rojos
 y cabello ensortijado,
 a cuántos habrás dejado
@@ -1326,7 +1328,24 @@ con el pecado en los ojos
 Una morena me dijo
 que la llevara a Jamapa,
 y era mentira, señores,
-que la llevaba a su casa`,
+que la llevaba a su casa
+
+A la torre del olvido
+me subieron con cadenas,
+si usted me hubiera querido
+no fueran tantas mis penas,
+ni anduviera yo perdido
+mirando caras ajenas
+
+No llores, hermana, no,
+por mala que sea la suerte,
+que hasta ni la misma muerte
+hará que te olvide yo
+
+Ay, adiós, adiós, adiós,
+hasta ni la misma muerte,
+otra vuelta y más adiós,
+hará que te olvide yo`,
   },
   {
     slug: 'chiles-verdes',
@@ -1488,6 +1507,52 @@ que fuiste mi buen amante,
 vuela, vuela, pajarito,
 que se te cae la tarde`,
   },
+  {
+    slug: 'la-manta',
+    title: 'La Manta',
+    composer: 'Traditional (Veracruz, 19th century)',
+    key: 'G',
+    bpm: 112,
+    style: 'Son jarocho',
+    form: 'Intro + coplas + fuga',
+    category: 'jarocho',
+    // A son de montón: the published cifra gives the whole cycle in G, one IV in the
+    // middle of a I–V7 oscillation.
+    source: 'fandangueros chord table (G: I–V7–I–V7–I–IV–I–V7–I)',
+    body: `Intro
+| [G] | [D7] | [G] | [D7] |
+
+Copla
+| [G] | [D7] | [G] | [D7] |
+| [G] | [C] | [G] | [D7] |
+
+Fuga
+| [G] [D7] | [G] [D7] | [G] [C] | [G] [D7] |`,
+    lyrics: `Para bordar la manta
+se necesita,
+una madeja de hilo
+y una agujita
+
+Ventanas a la calle
+son peligrosas
+para padres que tienen
+hijas hermosas
+
+A muchos no les gusta
+la cinta negra,
+porque dicen que es luto
+y a mí me alegra
+
+¿Cómo quieres que tenga
+la ropa blanca,
+si yo soy carbonero
+de Tlacotalpan?
+
+Ay, sí, Mariquita, sí,
+ay, sí, Mariquita, no,
+y tú llevarás la manta,
+la manta, manta, para los dos`,
+  },
 
   // ---------- Huayno & Andean ----------
   // Andean huayno sits on a galloping 2/4 with i - VII - VI - V7, and the coro lifts
@@ -1647,6 +1712,27 @@ B1
 B2
 | [D] | [G] | [F#] | [B7] |
 | [Am] | [Em] | [B7] | [Em] [Bm] |`,
+  },
+  {
+    slug: 'una-casita-bella',
+    title: 'Una Casita Bella (Quiero comprar para ti)',
+    composer: 'Juan Briceño Zapata / Germán Fleitas Beroes',
+    key: 'Em',
+    bpm: 108,
+    style: 'Joropo / pasaje',
+    form: 'Copla + estribillo',
+    category: 'folklore',
+    source: 'TuCuatro (Em–Bm–F–B7)',
+    note: 'Chords only: the words are Juan Briceño Zapata\u2019s and the music Germán Fleitas Beroes\u2019, and are not included.',
+    body: `Intro
+| [Em] | [Bm] | [F] | [B7] |
+
+Copla
+| [Em] | [Bm] | [F] | [B7] |
+| [Em] | [Bm] | [F] | [B7] |
+
+Cierre
+| [F] | [B7] | [Em] | [Em] |`,
   },
   {
     slug: 'gracias-a-la-vida',
