@@ -3,7 +3,7 @@
 // Charts are standard lead-sheet changes, sometimes reduced to the common
 // gig version, so compare against your reference recording when it matters.
 
-export type JazzCategory = 'bossa' | 'songbook' | 'bebop' | 'latin' | 'jarocho' | 'huayno' | 'folklore'
+export type JazzCategory = 'bossa' | 'songbook' | 'bebop' | 'latin' | 'jarocho' | 'huayno' | 'folklore' | 'pop'
 
 export type JazzSong = {
   slug: string
@@ -33,6 +33,7 @@ export const JAZZ_CATEGORIES: { id: JazzCategory | 'all'; label: string }[] = [
   { id: 'jarocho', label: 'Son jarocho' },
   { id: 'huayno', label: 'Huayno & Andean' },
   { id: 'folklore', label: 'Folklore & nueva canción' },
+  { id: 'pop', label: 'Pop & rock' },
 ]
 
 export const JAZZ_SONGS: JazzSong[] = [
@@ -1914,5 +1915,44 @@ Estribillo
 Estribillo
 | [C] | [F] | [C] | [C] |
 | [E7] | [Am] | [E7] | [Am] |`,
+  },
+
+  // ---------- Pop & rock ----------
+  // Modern pop sits on one four-chord cell that repeats under every line. The bar
+  // lines below follow the UG tab (B major / G#m); the D#7 is the chord that pulls
+  // back to the minor tonic, so it is written as a dominant all through.
+  {
+    slug: 'stolen-dance',
+    title: 'Stolen Dance',
+    composer: 'Clemens Rehbein (Milky Chance)',
+    key: 'G#m',
+    bpm: 113,
+    style: 'Pop',
+    form: 'Intro + verse + chorus + bridge',
+    category: 'pop',
+    source: 'Ultimate Guitar tab in B major (G#m–F#–E–B–D#7)',
+    note: 'Chords only: the words and music are Clemens Rehbein’s (Milky Chance, 2013) and are not included.',
+    body: `Intro
+| [G#m] | [F#] | [E] | [B] [D#7] |
+| [G#m] | [F#] | [E] | [B] [D#7] |
+
+Verse
+| [G#m] | [F#] | [E] | [B] [D#7] |
+| [G#m] | [F#] | [E] | [B] [D#7] |
+| [G#m] | [F#] | [E] | [B] [D#7] |
+| [G#m] | [F#] | [E] | [B] [D#7] |
+
+Chorus
+| [E] | [B] | [D#7] [G#m] | [F#] |
+| [E] [B] | [D#7] [G#m] | [F#] | [F#] |
+| [E] | [B] | [D#7] [G#m] | [F#] |
+| [E] [B] | [D#7] [G#m] | [F#] | [F#] |
+
+Bridge
+| [G#m] | [F#] | [E] | [B] [D#7] |
+| [G#m] | [F#] | [E] | [B] [D#7] |
+
+Ending
+| [G#m] | [G#m] |`,
   },
 ]

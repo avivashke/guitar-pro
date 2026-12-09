@@ -2063,8 +2063,8 @@ function App() {
             <h1>Repertoire</h1>
             <p>
               {JAZZ_SONGS.length} built-in chord charts: bossa nova and samba, American
-              songbook classics, bebop and blues, son cubano, son jarocho, huayno and Latin
-              American folklore. Changes only (no lyrics). Open one and click any chord for
+              songbook classics, bebop and blues, son cubano, son jarocho, huayno, Latin
+              American folklore and pop. Changes only (no lyrics). Open one and click any chord for
               its fingering, voicings and theory.
             </p>
           </div>
