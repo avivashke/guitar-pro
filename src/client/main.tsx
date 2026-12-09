@@ -1255,6 +1255,9 @@ function App() {
       key: song.key,
       bpm: song.bpm,
       body: song.body,
+      // Bundled words, for the anonymous folk songs only. Everything else is looked
+      // up when the song opens, the same as any other song.
+      lyrics: song.lyrics ? [{ lang: 'es', text: song.lyrics, source: 'sheet' as const }] : undefined,
       source: 'jazz',
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -2088,6 +2091,7 @@ function App() {
                   <span className="muted">{s.composer}</span>
                   <span className="jazz-meta">
                     {s.key} · {s.style} · {s.form} · {s.bpm} BPM
+                    {s.source ? ` · ${s.source}` : ''}
                   </span>
                 </button>
               ))}

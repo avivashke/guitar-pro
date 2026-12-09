@@ -177,7 +177,7 @@ function looksLikeMangledChord(word: string): boolean {
 }
 
 const SECTION =
-  /^(intro|verse|chorus|pre[- ]?chorus|bridge|outro|solo|interlude|instrumental|tag|hook|refrain|coda|riff|breakdown|couplet|strophe|refrain|part)\s*\d*\b[\s\S]{0,28}$/i
+  /^(intro|verse|chorus|pre[- ]?chorus|bridge|outro|solo|interlude|instrumental|tag|hook|refrain|coda|riff|breakdown|couplet|strophe|part|copla|estribillo|coro|verso|fuga|zapateado|di[aá]logo|puente|pasaje|cierre|segunda|primera|final)\s*\d*\b[\s\S]{0,28}$/i
 
 export function isSectionLabel(line: string): boolean {
   const trimmed = line.trim()
