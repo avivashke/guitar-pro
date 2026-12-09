@@ -90,11 +90,12 @@ function intervalsForQuality(rest: string): { intervals: number[]; name: string 
     const token = m[0]
     r = r.slice(token.length)
     switch (token) {
+      // A minor triad keeps its minor third: "Dm(maj7)" is D minor with a major 7th.
       case 'maj': case 'm': case 'min': case '-':
         third = token === 'maj' ? 'maj' : 'min'
         break
-      case 'maj7': third = 'maj'; extra.push(11); break
-      case 'maj9': third = 'maj'; extra.push(11, 14); break
+      case 'maj7': if (third !== 'min') third = 'maj'; extra.push(11); break
+      case 'maj9': if (third !== 'min') third = 'maj'; extra.push(11, 14); break
       case 'min7': third = 'min'; extra.push(10); break
       case 'min9': third = 'min'; extra.push(10, 14); break
       case 'm7': third = 'min'; extra.push(10); break

@@ -40,6 +40,13 @@ describe('Brazilian chord spelling', () => {
     })
   }
 
+  test('Fm7M keeps its minor third and takes a major seventh', () => {
+    expect(chordNotes('Fm7M')).toEqual(['F', 'G#', 'C', 'E'])
+    expect(chordIntervals('Fm7M')).toEqual(['R', 'b3', '5', '7'])
+    expect(chordNotes('Dm(maj7)')).toEqual(['D', 'F', 'A', 'C#'])
+    expect(chordNotes('Dmmaj7')).toEqual(['D', 'F', 'A', 'C#'])
+  })
+
   test('a lyric word is still not a chord', () => {
     for (const word of ['All', 'Capo', 'Easy', 'The', 'Sun', 'Adiós']) {
       expect(isChordToken(word)).toBe(false)
