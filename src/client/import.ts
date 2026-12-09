@@ -7,6 +7,8 @@
 // where each chord sits in the lyric line, exactly above the syllable it belongs
 // to, so every chord in the result is clickable.
 
+import { parseChord } from './chords'
+
 export type PdfTextItem = {
   str?: string
   width?: number
@@ -15,11 +17,6 @@ export type PdfTextItem = {
 }
 
 // ---------- Chord symbols ----------
-
-// Canonical spelling this module produces: root, quality, extension, alterations,
-// slash bass. Anything that does not reduce to this is not a chord.
-const CANONICAL =
-  /^[A-G](?:#|b)?(?:maj|m|dim|aug|sus2|sus4|add)?(?:5|6|7|9|11|13)?(?:sus2|sus4)?(?:(?:add|b|#)\d{1,2})*(?:\/[A-G](?:#|b)?|\/\d{1,2})?$/
 
 /**
  * Rewrite the many ways people (and PDF generators) write one chord into a single
@@ -33,15 +30,19 @@ export function normalizeChordSymbol(raw: string): string {
     .replace(/♯/g, '#')
     .replace(/♭/g, 'b')
     .replace(/[Δ∆]/g, 'maj')
-    .replace(/ø7?/gi, 'm7b5')
-    .replace(/°/g, 'dim')
-  // Inline extensions in brackets: C(add9), A7(b9), C(no3)
+  // ø and ° stay as written: the parser reads them, and a chart that says "Gø7" must
+  // still say "Aø7" after it moves up two semitones.
+  // Brackets that wrap the whole symbol are just a writing habit: "(G)Mama" carries
+  // the chord G, not a chord called "(G)".
+  symbol = symbol.replace(/^\(([^)]+)\)$/, '$1')
+  // Inline extensions in brackets. A simple tension loses its brackets - "A7(b9)" is
+  // "A7b9" - but a compound one keeps them, because that is how the chart writes it
+  // ("E7(9-)", "C7(4/9)") and the chord parser reads it either way.
   symbol = symbol
     .replace(/\((?:no|omit)\d{1,2}\)/gi, '')
-    .replace(/\((?:add|b|#|\+|-)?\d{1,2}\)/gi, (group) =>
+    .replace(/\((?:add|[b#]|\+|-)\d{1,2}\)/gi, (group) =>
       group.replace(/[()]/g, '').replace(/^\+/, ''),
     )
-    .replace(/[()]/g, '')
   if (/^[a-h]/.test(symbol) && !/^(add|b|no)/i.test(symbol)) {
     symbol = symbol.charAt(0).toUpperCase() + symbol.slice(1)
   }
@@ -61,7 +62,9 @@ export function isChordToken(raw: string): boolean {
   const symbol = normalizeChordSymbol(raw)
   if (!symbol) return false
   if (NO_CHORD.test(symbol)) return true
-  return CANONICAL.test(symbol)
+  // One parser decides what a chord is, in the sheet and in the fingering panel alike,
+  // so every symbol the parser reads (Brazilian spellings included) becomes a button.
+  return parseChord(symbol) !== null || parseChord(raw.trim()) !== null
 }
 
 /**

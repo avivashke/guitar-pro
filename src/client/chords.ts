@@ -174,6 +174,15 @@ export function parseChord(name: string): { root: string; quality: Quality; bass
   const rest = main.slice(rootMatch[0].length)
   const parsed = intervalsForQuality(rest)
   if (!parsed) return null
+  // The suffix the chart actually wrote, so a transpose gives the same spelling back:
+  // E7(9-) becomes F7(9-), not F7b9, and Gø7 becomes Aø7.
+  const raw = name.trim().replace(/\s+/g, '')
+  const rawRoot = raw.match(/^([A-Ga-g])([#b]?)/)
+  let written = rawRoot ? raw.slice(rawRoot[0].length) : rest
+  if (bass) {
+    const cut = written.lastIndexOf('/')
+    if (cut >= 0) written = written.slice(0, cut)
+  }
   const known = QUALITIES.find((q) => sameIntervals(q.intervals, parsed.intervals))
   // The suffix keeps the writer's own spelling, so a transpose gives the same symbol
   // back with a new root instead of silently respelling the quality.
@@ -182,7 +191,7 @@ export function parseChord(name: string): { root: string; quality: Quality; bass
     quality: {
       key: known?.key ?? 'custom',
       intervals: parsed.intervals,
-      suffix: rest,
+      suffix: written,
       name: known?.name ?? parsed.name,
     },
     bass,
@@ -210,7 +219,11 @@ export function chordIntervals(name: string): string[] {
   const map: Record<number, string> = {
     0: 'R', 1: 'b9', 2: '9', 3: 'b3', 4: '3', 5: '11', 6: 'b5', 7: '5', 8: '#5', 9: '13', 10: 'b7', 11: '7', 14: '9',
   }
-  return p.quality.intervals.map((i) => map[i % 12] || String(i))
+  return p.quality.intervals.map((i) =>
+    // A diminished seventh is nine semitones up, the same distance as a 13th, but it
+    // is a flattened seventh and must be labelled as one.
+    i === 9 && p.quality.key === 'dim7' ? 'bb7' : map[i % 12] || String(i),
+  )
 }
 
 // Voicing generation
@@ -240,7 +253,8 @@ export function chordToneLabels(name: string): Map<number, string> {
   if (ri < 0) return out
   for (const i of p.quality.intervals) {
     const pc = (ri + i) % 12
-    if (!out.has(pc)) out.set(pc, TONE_LABELS[i] ?? TONE_LABELS[i % 12] ?? String(i))
+    const label = i === 9 && p.quality.key === 'dim7' ? 'bb7' : TONE_LABELS[i] ?? TONE_LABELS[i % 12] ?? String(i)
+    if (!out.has(pc)) out.set(pc, label)
   }
   if (p.bass) {
     const bi = noteIndex(p.bass)

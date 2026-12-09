@@ -248,8 +248,11 @@ test('jazz shorthand, unicode accidentals and degrees are canonicalised', () => 
   expect(normalizeChordSymbol('C-7')).toBe('Cm7')
   expect(normalizeChordSymbol('Cmin7')).toBe('Cm7')
   expect(normalizeChordSymbol('CΔ7')).toBe('Cmaj7')
-  expect(normalizeChordSymbol('Bø7')).toBe('Bm7b5')
-  expect(normalizeChordSymbol('C°7')).toBe('Cdim7')
+  // ø and ° are kept as the chart wrote them, so a transpose shows Aø7, not Am7b5.
+  expect(normalizeChordSymbol('Bø7')).toBe('Bø7')
+  expect(normalizeChordSymbol('C°7')).toBe('C°7')
+  expect(isChordToken('Bø7')).toBe(true)
+  expect(isChordToken('C°7')).toBe(true)
   expect(normalizeChordSymbol('A7(♭9)')).toBe('A7b9')
   expect(normalizeChordSymbol('C(add9)')).toBe('Cadd9')
   expect(normalizeChordSymbol('G♯m7')).toBe('G#m7')

@@ -20,6 +20,8 @@ export type JazzSong = {
   source?: string
   // Words, only for anonymous folk songs. In-copyright words are looked up at run time.
   lyrics?: string
+  // A plain sentence shown on the chart and with the song, e.g. why it carries no words.
+  note?: string
 }
 
 export const JAZZ_CATEGORIES: { id: JazzCategory | 'all'; label: string }[] = [
@@ -1175,6 +1177,7 @@ bamba, bamba`,
     category: 'jarocho',
     // The minor son: i and V7 the whole way, no other changes.
     source: 'LaCuerda / TunaEspaña (Am–E7)',
+    note: 'Chords only: the words are Lorenzo Barcelata\u2019s (1933) and are not included.',
     body: `Intro
 | [Am] | [E7] | [Am] | [E7] |
 
@@ -1361,6 +1364,8 @@ que tú los quisiste probar`,
     form: 'Intro + copla',
     category: 'jarocho',
     source: 'harmonic table (I–I7–IV–I–V7–I)',
+    // The 1766 Inquisition file (AGN, Inquisición vol. 1052) holds these coplas. The text
+    // below is the documented 18th-century text quoted by Deanda-Camacho, Mester 36.
     body: `Intro
 | [C] | [C7] | [F] | [C] |
 | [G7] | [C] | [G7] | [C] |
@@ -1368,6 +1373,29 @@ que tú los quisiste probar`,
 Copla
 | [C] | [C7] | [F] | [C] |
 | [G7] | [C] | [C] | [C] |`,
+    lyrics: `En la esquina está parado
+un fraile de la Merced,
+con los hábitos alzados
+enseñando el chuchumbé
+
+Que te pongas bien,
+que te pongas mal,
+el chuchumbé te he de soplar
+
+Me casé con un soldado,
+lo hicieron cabo de escuadra,
+y todas las noches quiere,
+su merced, montar la guardia
+
+Cuando se fue mi marido
+no me dejó qué comer,
+y yo lo busco mejor
+bailando el chuchumbé
+
+¿Qué te puede dar un fraile
+por mucho amor que te tenga?
+Un polvito de tabaco
+y un responso cuando mueras`,
   },
   {
     slug: 'la-cana',
@@ -1379,6 +1407,7 @@ Copla
     form: 'Intro + copla',
     category: 'jarocho',
     source: 'harmonic table (i–V7–I, iv descending)',
+    note: 'Chords only: the words are Patricio Hidalgo’s and are not included.',
     body: `Intro
 | [Am] | [E7] | [A] | [A] |
 

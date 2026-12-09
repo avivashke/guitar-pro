@@ -1258,6 +1258,7 @@ function App() {
       // Bundled words, for the anonymous folk songs only. Everything else is looked
       // up when the song opens, the same as any other song.
       lyrics: song.lyrics ? [{ lang: 'es', text: song.lyrics, source: 'sheet' as const }] : undefined,
+      note: song.note,
       source: 'jazz',
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -1690,6 +1691,7 @@ function App() {
             pins={chordPins}
           />
           <section className="song-lyrics">
+            {currentSong.note && <p className="muted song-note">{currentSong.note}</p>}
             <div className="lyrics-head">
               <h3>Lyrics</h3>
               {lyricVersions.length > 1 && (
@@ -2092,6 +2094,7 @@ function App() {
                   <span className="jazz-meta">
                     {s.key} · {s.style} · {s.form} · {s.bpm} BPM
                     {s.source ? ` · ${s.source}` : ''}
+                    {s.note ? ` · ${s.note}` : ''}
                   </span>
                 </button>
               ))}
