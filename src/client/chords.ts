@@ -44,59 +44,149 @@ export const QUALITIES: Quality[] = [
   { key: 'power', intervals: [0, 7, 12], suffix: '5', name: 'Power chord' },
 ]
 
+// Brazilian and jazz charts write the same chord many ways: F7M, E7(9-), Gø7, Bb6/9,
+// G°7, C7sus4, Bbsus, C7(alt). One normaliser turns all of them into a symbol the
+// token parser below can read, so every one of them is a button that opens its shape.
+export function normalizeChord(name: string): string {
+  let n = name.trim().replace(/\s+/g, '')
+  // "ø" already means a half-diminished seventh, so a trailing 7 after it is part of
+  // the same symbol: Gø7 and Gø both read as Gm7b5.
+  n = n.replace(/[°º]/g, 'dim').replace(/ø7?/g, 'm7b5').replace(/Δ/g, 'maj')
+  // "C7(4/9)" keeps the 4 for a sus chord and adds the 9; "Eb7/9" is a ninth chord.
+  n = n.replace(/\(4\/9\)/g, 'sus4add9').replace(/7\/9$/, '9')
+  // "F/5-" is the Brazilian way to write a flat fifth, not a bass note. The marker
+  // cannot be "b5", because "Fb5" would read as the note F flat.
+  n = n.replace(/\/(\d)\s*[-−]/g, 'f$1').replace(/\/(\d)\s*\+/g, 's$1')
+  // A tension in brackets: (9-) is a flat nine, (#11) a sharp eleven.
+  n = n.replace(/\(([^)]*)\)/g, (_, inner: string) =>
+    String(inner)
+      .replace(/,/g, '')
+      .replace(/(\d+)\s*[-−]/g, 'b$1')
+      .replace(/(\d+)\s*\+/g, '#$1')
+      .replace(/-/g, 'b')
+      .replace(/\+/g, '#'),
+  )
+  // F7M, FM7 and Fmaj7 are the same chord; a lone M is a major triad.
+  n = n.replace(/7M$/, 'maj7').replace(/M7$/, 'maj7').replace(/M$/, 'maj')
+  return n
+}
+
+// One piece of a quality, longest spellings first so "m7b5" never reads as "m7"
+// plus a stray "b5".
+const QUALITY_TOKENS =
+  /^(maj9|maj7|maj|min7|min9|min|m7b5|m6|m9|m7|dim7|dim|aug|sus4|sus2|sus|add9|6\/9|69|07|13|11|9|7|6|5|b5|#5|b9|#9|#11|b13|f5|f9|s5|s9|alt|m|-)/
+
+function intervalsForQuality(rest: string): { intervals: number[]; name: string } | null {
+  if (!rest) return { intervals: [0, 4, 7], name: 'Major' }
+  let r = rest.toLowerCase()
+  let third: 'maj' | 'min' = 'maj'
+  let fifth = 7
+  let sus: number | null = null
+  let power = false
+  const extra: number[] = []
+  while (r.length) {
+    const m = r.match(QUALITY_TOKENS)
+    if (!m) return null
+    const token = m[0]
+    r = r.slice(token.length)
+    switch (token) {
+      case 'maj': case 'm': case 'min': case '-':
+        third = token === 'maj' ? 'maj' : 'min'
+        break
+      case 'maj7': third = 'maj'; extra.push(11); break
+      case 'maj9': third = 'maj'; extra.push(11, 14); break
+      case 'min7': third = 'min'; extra.push(10); break
+      case 'min9': third = 'min'; extra.push(10, 14); break
+      case 'm7': third = 'min'; extra.push(10); break
+      case 'm9': third = 'min'; extra.push(10, 14); break
+      case 'm6': third = 'min'; extra.push(9); break
+      case 'm7b5': third = 'min'; fifth = 6; extra.push(10); break
+      case 'dim7': case '07': third = 'min'; fifth = 6; extra.push(9); break
+      case 'dim': third = 'min'; fifth = 6; break
+      case 'aug': third = 'maj'; fifth = 8; break
+      case 'sus': case 'sus4': sus = 5; break
+      case 'sus2': sus = 2; break
+      case 'add9': extra.push(14); break
+      case '6/9': case '69': extra.push(9, 14); break
+      case '6': extra.push(9); break
+      case '13': extra.push(10, 14, 21); break
+      case '11': extra.push(10, 14, 17); break
+      case '9': extra.push(10, 14); break
+      case '7': extra.push(10); break
+      case '5': power = true; extra.push(12); break
+      case 'b5': fifth = 6; break
+      case '#5': fifth = 8; break
+      case 'b9': case 'f9': extra.push(13); break
+      case '#9': case 's9': extra.push(15); break
+      case 'f5': fifth = 6; break
+      case 's5': fifth = 8; break
+      case '#11': extra.push(18); break
+      case 'b13': extra.push(20); break
+      case 'alt': extra.push(10, 15, 20); break
+    }
+  }
+  const out = new Set<number>([0])
+  if (sus !== null) out.add(sus)
+  else if (!power) out.add(third === 'min' ? 3 : 4)
+  out.add(fifth)
+  for (const i of extra) out.add(i)
+  const intervals = [...out].sort((a, b) => a - b)
+  const name = QUALITIES.find((q) => sameIntervals(q.intervals, intervals))?.name ?? describeQuality(intervals)
+  return { intervals, name }
+}
+
+function sameIntervals(a: number[], b: number[]): boolean {
+  const x = [...a].sort((p, q) => p - q)
+  return x.length === b.length && x.every((v, i) => v === b[i])
+}
+
+function describeQuality(intervals: number[]): string {
+  const has = (i: number) => intervals.includes(i)
+  const parts: string[] = []
+  if (has(3)) parts.push('Minor')
+  else if (has(4)) parts.push('Major')
+  if (has(6)) parts.push('flat 5')
+  if (has(10)) parts.push('dominant 7')
+  else if (has(11)) parts.push('major 7')
+  if (has(13)) parts.push('flat 9')
+  if (has(15)) parts.push('sharp 9')
+  if (has(18)) parts.push('sharp 11')
+  if (has(20)) parts.push('flat 13')
+  if (has(9)) parts.push('6th')
+  return parts.length ? parts.join(', ') : 'Chord'
+}
+
 export function parseChord(name: string): { root: string; quality: Quality; bass?: string } | null {
-  const n = name.trim()
+  const n = normalizeChord(name)
   if (!n) return null
-  // split bass
+  // The part after a slash is a bass note only when it looks like one: "Bb6/9" keeps
+  // its 9, while "C/Bb" really is a C chord over a Bb.
   let main = n
   let bass: string | undefined
-  if (n.includes('/')) {
-    const parts = n.split('/')
-    main = parts[0]
-    bass = parts[1]
+  const slash = n.lastIndexOf('/')
+  if (slash > 0 && /^[A-G][#b]?$/.test(n.slice(slash + 1))) {
+    bass = n.slice(slash + 1)
+    main = n.slice(0, slash)
   }
-  // root: note letter + optional #/b
   const rootMatch = main.match(/^([A-Ga-g])([#b]?)/)
   if (!rootMatch) return null
   const root = rootMatch[1].toUpperCase() + rootMatch[2]
-  const rest = main.slice(root.length).trim()
-
-  // match quality
-  let q: Quality | undefined
-  const r = rest.toLowerCase()
-  // order: longer suffixes first
-  const sorted = [...QUALITIES].sort((a, b) => b.suffix.length - a.suffix.length)
-  for (const qual of sorted) {
-    const suf = qual.suffix.toLowerCase()
-    if (suf === '' ? r === '' : r === suf || r === suf.replace('maj', 'major')) {
-      q = qual
-      break
-    }
+  const rest = main.slice(rootMatch[0].length)
+  const parsed = intervalsForQuality(rest)
+  if (!parsed) return null
+  const known = QUALITIES.find((q) => sameIntervals(q.intervals, parsed.intervals))
+  // The suffix keeps the writer's own spelling, so a transpose gives the same symbol
+  // back with a new root instead of silently respelling the quality.
+  return {
+    root,
+    quality: {
+      key: known?.key ?? 'custom',
+      intervals: parsed.intervals,
+      suffix: rest,
+      name: known?.name ?? parsed.name,
+    },
+    bass,
   }
-  // fallback heuristics
-  if (!q) {
-    if (r === '' || r === 'maj') q = QUALITIES.find((x) => x.key === 'maj')
-    else if (r === 'm' || r === 'min' || r === 'minor') q = QUALITIES.find((x) => x.key === 'min')
-    else if (r === '7') q = QUALITIES.find((x) => x.key === 'dom7')
-    else if (r === 'm7') q = QUALITIES.find((x) => x.key === 'min7')
-    else if (r === 'maj7' || r === 'major7') q = QUALITIES.find((x) => x.key === 'maj7')
-    else if (r === 'dim') q = QUALITIES.find((x) => x.key === 'dim')
-    else if (r === 'aug') q = QUALITIES.find((x) => x.key === 'aug')
-    else if (r === 'sus' || r === 'sus4') q = QUALITIES.find((x) => x.key === 'sus4')
-    else if (r === 'sus2') q = QUALITIES.find((x) => x.key === 'sus2')
-    else if (r === '6') q = QUALITIES.find((x) => x.key === 'six')
-    else if (r === '9') q = QUALITIES.find((x) => x.key === 'dom9')
-    else if (r === 'add9') q = QUALITIES.find((x) => x.key === 'add9')
-    else if (r === '5') q = QUALITIES.find((x) => x.key === 'power')
-    else if (r === 'm7b5' || r === 'ø') q = QUALITIES.find((x) => x.key === 'min7b5')
-    else if (r === 'dim7' || r === '°7') q = QUALITIES.find((x) => x.key === 'dim7')
-  }
-  if (!q) {
-    // try fuzzy: contains 'm'?
-    if (r.startsWith('m') && !r.startsWith('maj')) q = QUALITIES.find((x) => x.key === 'min')
-    else q = QUALITIES.find((x) => x.key === 'maj')
-  }
-  return { root, quality: q!, bass }
 }
 
 export function chordNotes(name: string): string[] {
@@ -138,6 +228,7 @@ export function noteAtString(stringIdx: number, fret: number): string {
 
 const TONE_LABELS: Record<number, string> = {
   0: '1', 1: 'b9', 2: '9', 3: 'b3', 4: '3', 5: '11', 6: 'b5', 7: '5', 8: '#5', 9: '13', 10: 'b7', 11: 'maj7', 12: '1', 13: 'b9', 14: '9',
+  15: '#9', 17: '11', 18: '#11', 20: 'b13', 21: '13',
 }
 
 // Map of pitch class -> interval label (relative to the chord root), used by the diagrams.
@@ -398,7 +489,13 @@ export function transposeChord(name: string, semitones: number): string {
     const bi = noteIndex(p.bass)
     if (bi >= 0) bassPart = '/' + spellTransposed(bi + semitones, prefer)
   }
-  return newRoot + p.quality.suffix + bassPart
+  // Put the Brazilian slash alterations back the way the chart wrote them. The marker
+  // must not follow a letter, or the "s4" of "sus4" would turn into one.
+  const suffix = p.quality.suffix.replace(
+    /(^|[^a-z])([fs])(\d)/g,
+    (_, pre: string, mark: string, num: string) => pre + '/' + num + (mark === 'f' ? '-' : '+'),
+  )
+  return newRoot + suffix + bassPart
 }
 
 // Bars, repeat marks and punctuation that live on a chord line but are not chords.
@@ -491,10 +588,10 @@ function scaleForChord(root: string, qualityKey: string): string {
 }
 
 // ChordPro-ish parsing helpers
-const CHORD_TOKEN_RE = /^[A-G][#b]?(?:maj|min|m|dim|aug|sus|add)?[0-9]*(?:[#b][0-9]+)*(?:\/[A-G][#b]?)?$/
-
+// A token is a chord when the parser can read the whole symbol, including the
+// Brazilian spellings (E7(9-), F7M, Gø7, Bb6/9, C7sus4), so those become buttons too.
 export function isChordToken(t: string): boolean {
-  return CHORD_TOKEN_RE.test(t.trim()) && t.trim().length > 0
+  return t.trim().length > 0 && parseChord(t) !== null
 }
 
 export function chordSequence(text: string): string[] {

@@ -1296,6 +1296,169 @@ al otro lado del mar
 Balajú, balajú
 balajú, balajú`,
   },
+  // The sones below come from the "Como la brisa del viento" harmonic table (son,
+  // mode, Roman-numeral progression). It gives one cycle per son and no letter-name
+  // key, so the key here is the common guitar one, and the fuga repeats the cycle.
+  {
+    slug: 'la-morena',
+    title: 'La Morena',
+    composer: 'Traditional (Veracruz)',
+    key: 'Am',
+    bpm: 108,
+    style: 'Son jarocho',
+    form: 'Intro + copla',
+    category: 'jarocho',
+    source: 'harmonic table (i–V7–i–iv)',
+    body: `Intro
+| [Am] | [E7] | [Am] | [E7] |
+
+Copla
+| [Am] | [E7] | [Am] | [Dm] |
+| [Am] | [E7] | [Am] | [Am] |`,
+    lyrics: `Morena de labios rojos
+y cabello ensortijado,
+a cuántos habrás dejado
+con el pecado en los ojos
+
+Una morena me dijo
+que la llevara a Jamapa,
+y era mentira, señores,
+que la llevaba a su casa`,
+  },
+  {
+    slug: 'chiles-verdes',
+    title: 'Los Chiles Verdes',
+    composer: 'Traditional (Veracruz)',
+    key: 'Am',
+    bpm: 112,
+    style: 'Son jarocho',
+    form: 'Intro + copla',
+    category: 'jarocho',
+    source: 'harmonic table (i–VII–III–V7)',
+    body: `Intro
+| [Am] | [G] | [C] | [E7] |
+
+Copla
+| [Am] | [G] | [C] | [E7] |
+| [Am] | [G] | [C] | [E7] |`,
+    lyrics: `Chiles verdes me pediste,
+chiles verdes te he de dar,
+para qué son chiles verdes
+si no para enamorar
+
+Chiles verdes me pediste,
+chiles verdes te he de dar,
+si te pican, no me culpes,
+que tú los quisiste probar`,
+  },
+  {
+    slug: 'el-chuchumbe',
+    title: 'El Chuchumbé',
+    composer: 'Traditional (18th century, Veracruz)',
+    key: 'C',
+    bpm: 116,
+    style: 'Son jarocho',
+    form: 'Intro + copla',
+    category: 'jarocho',
+    source: 'harmonic table (I–I7–IV–I–V7–I)',
+    body: `Intro
+| [C] | [C7] | [F] | [C] |
+| [G7] | [C] | [G7] | [C] |
+
+Copla
+| [C] | [C7] | [F] | [C] |
+| [G7] | [C] | [C] | [C] |`,
+  },
+  {
+    slug: 'la-cana',
+    title: 'La Caña',
+    composer: 'Patricio Hidalgo',
+    key: 'Am',
+    bpm: 104,
+    style: 'Son jarocho',
+    form: 'Intro + copla',
+    category: 'jarocho',
+    source: 'harmonic table (i–V7–I, iv descending)',
+    body: `Intro
+| [Am] | [E7] | [A] | [A] |
+
+Copla
+| [Am] | [E7] | [A] | [A] |
+| [Dm] | [Dm(maj7)] | [Dm7] | [Dm6] |
+| [Am] | [E7] | [Am] | [Am] |`,
+  },
+  {
+    slug: 'el-toro-zacamandu',
+    title: 'El Toro Zacamandú',
+    composer: 'Traditional (Veracruz)',
+    key: 'C',
+    bpm: 120,
+    style: 'Son jarocho',
+    form: 'Intro + copla',
+    category: 'jarocho',
+    source: 'harmonic table (I–V7–IV–V7)',
+    body: `Intro
+| [C] | [G7] | [F] | [G7] |
+
+Copla
+| [C] | [G7] | [F] | [G7] |
+| [C] | [F] | [G7] | [C] |`,
+    lyrics: `Allá viene el toro,
+cuidado se te va,
+si te coge la manga
+no te vuelve a soltar
+
+Soy hombre de soga y asa,
+ay, dime cómo se laza
+a un toro zacamandú`,
+  },
+  {
+    slug: 'la-iguana',
+    title: 'La Iguana',
+    composer: 'Traditional (Veracruz)',
+    key: 'C',
+    bpm: 112,
+    style: 'Son jarocho',
+    form: 'Intro + copla',
+    category: 'jarocho',
+    source: 'harmonic table (I–I7–IV–V7)',
+    body: `Intro
+| [C] | [C7] | [F] | [G7] |
+
+Copla
+| [C] | [C7] | [F] | [G7] |
+| [C] | [C7] | [F] | [G7] |`,
+    lyrics: `Iguana mía,
+¿para dónde vas?
+Que voy pal pueblo
+de Soledad
+
+Dicen que la iguana es verde,
+la verdad tienen razón,
+verde son los ojos míos
+cuando me dan un empujón`,
+  },
+  {
+    slug: 'el-pajaro-cu',
+    title: 'El Pájaro Cú',
+    composer: 'Traditional (Veracruz)',
+    key: 'C',
+    bpm: 108,
+    style: 'Son jarocho',
+    form: 'Intro + copla',
+    category: 'jarocho',
+    source: 'harmonic table (I–V7–IV)',
+    body: `Intro
+| [C] | [G7] | [F] | [C] |
+
+Copla
+| [C] | [G7] | [F] | [C] |
+| [C] | [G7] | [F] | [C] |`,
+    lyrics: `Por ti, pajarito cú,
+que fuiste mi buen amante,
+vuela, vuela, pajarito,
+que se te cae la tarde`,
+  },
 
   // ---------- Huayno & Andean ----------
   // Andean huayno sits on a galloping 2/4 with i - VII - VI - V7, and the coro lifts
