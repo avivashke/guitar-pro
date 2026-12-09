@@ -766,14 +766,18 @@ function ChordSheet({
             const items = segments.map((segment, i) => {
               if (!segment.chord) return <span key={i}>{segment.text}</span>
               const active = occurrence++ === highlight
+              // The text after a chord holds the bar line ("| [Dm] | [Gm] |"), so it is
+              // drawn after the button - without it the bars run together.
               return (
-                <HoverChord
-                  key={i}
-                  chord={segment.chord!}
-                  onChordClick={onChordClick}
-                  pinnedVoicing={pinnedShapes[segment.chord!]}
-                  className={active ? 'chord-inline chord-active' : 'chord-inline'}
-                />
+                <span key={i}>
+                  <HoverChord
+                    chord={segment.chord!}
+                    onChordClick={onChordClick}
+                    pinnedVoicing={pinnedShapes[segment.chord!]}
+                    className={active ? 'chord-inline chord-active' : 'chord-inline'}
+                  />
+                  {segment.text}
+                </span>
               )
             })
             const lineActive = highlight != null && highlight >= before && highlight < occurrence
@@ -2047,12 +2051,13 @@ function App() {
       {view === 'jazz' && (
         <div className="view">
           <div className="intro">
-            <span className="eyebrow">Jazz repertoire</span>
-            <h1>Jazz standards</h1>
+            <span className="eyebrow">Built-in repertoire</span>
+            <h1>Repertoire</h1>
             <p>
               {JAZZ_SONGS.length} built-in chord charts: bossa nova and samba, American
-              songbook classics, bebop and blues. Changes only (no lyrics). Open one and
-              click any chord for its fingering, voicings and theory.
+              songbook classics, bebop and blues, son cubano, son jarocho, huayno and Latin
+              American folklore. Changes only (no lyrics). Open one and click any chord for
+              its fingering, voicings and theory.
             </p>
           </div>
           <div className="search-bar">

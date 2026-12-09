@@ -69,6 +69,21 @@ function placeChords(line: string, chords: string[]): string {
     .join(' ')
 }
 
+// A bar chart writes one chord per bar - "| [Dm] | [D7] | [Gm] | [A7] |" - and its
+// bars are the rhythm. Spreading words from an outside lyrics lookup over those rows
+// replaces the grid with rows of text and points each chord at an arbitrary word, so
+// a bar chart is never merged.
+function isBarChart(body: string): boolean {
+  return body.split('\n').some((raw) => {
+    const line = raw.trim()
+    if (!line.includes('|')) return false
+    const chords = [...line.matchAll(/\[([^\]]+)\]/g)].map((m) => m[1].trim())
+    if (!chords.length || !chords.every((c) => isChordToken(c))) return false
+    // Nothing on the row but bars, brackets and separators: one chord per bar.
+    return line.replace(/\[[^\]]*\]/g, '').replace(/[\s|:;,·]/g, '') === ''
+  })
+}
+
 /**
  * Merge a chord-only sheet with a block of lyrics. Returns null when there is nothing
  * to bind (no chords, no words, or the sheet already contains its own lyrics).
@@ -77,6 +92,7 @@ export function lyricsWithChords(body: string, lyrics: string): string | null {
   const rows = chordRows(body)
   if (!rows.length) return null
   if (hasWordsInSheet(body)) return null
+  if (isBarChart(body)) return null
   const lines = lyricLines(lyrics)
   if (!lines.length) return null
 

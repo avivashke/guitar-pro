@@ -39,6 +39,13 @@ Is this just fantasy`
   expect(lyricsWithChords(sheet, LYRICS)).toBeNull()
 })
 
+test('a bar chart keeps its bars instead of taking outside words', () => {
+  const barChart = `A1
+| [Dm] | [D7] | [Gm] | [Gm] |
+| [C7] | [F] | [Dm] | [A7] |`
+  expect(lyricsWithChords(barChart, LYRICS)).toBeNull()
+})
+
 test('nothing is merged without chords or without words', () => {
   expect(lyricsWithChords('no chords here', LYRICS)).toBeNull()
   expect(lyricsWithChords(CHORDS_ONLY, '   ')).toBeNull()

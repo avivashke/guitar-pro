@@ -491,7 +491,7 @@ function scaleForChord(root: string, qualityKey: string): string {
 }
 
 // ChordPro-ish parsing helpers
-const CHORD_TOKEN_RE = /^[A-G][#b]?(m|min|maj|dim|aug|sus|add)?[0-9]*(\/[A-G][#b]?)?$/
+const CHORD_TOKEN_RE = /^[A-G][#b]?(?:maj|min|m|dim|aug|sus|add)?[0-9]*(?:[#b][0-9]+)*(?:\/[A-G][#b]?)?$/
 
 export function isChordToken(t: string): boolean {
   return CHORD_TOKEN_RE.test(t.trim()) && t.trim().length > 0
@@ -526,7 +526,7 @@ export function extractChords(text: string): string[] {
   // inline chord lines: lines that are mostly chords
   for (const line of text.split('\n')) {
     const tokens = line.trim().split(/\s+/)
-    if (tokens.length > 0 && tokens.every((t) => /^[A-G][#b]?(m|min|maj|dim|aug|sus|add)?[0-9]*(\/[A-G][#b]?)?$/.test(t))) {
+    if (tokens.length > 0 && tokens.every((t) => isChordToken(t))) {
       tokens.forEach((t) => set.add(t))
     }
   }

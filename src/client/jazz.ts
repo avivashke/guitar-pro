@@ -3,7 +3,7 @@
 // Charts are standard lead-sheet changes, sometimes reduced to the common
 // gig version, so compare against your reference recording when it matters.
 
-export type JazzCategory = 'bossa' | 'songbook' | 'bebop'
+export type JazzCategory = 'bossa' | 'songbook' | 'bebop' | 'latin' | 'jarocho' | 'huayno' | 'folklore'
 
 export type JazzSong = {
   slug: string
@@ -22,6 +22,10 @@ export const JAZZ_CATEGORIES: { id: JazzCategory | 'all'; label: string }[] = [
   { id: 'bossa', label: 'Bossa nova & samba' },
   { id: 'songbook', label: 'American songbook' },
   { id: 'bebop', label: 'Bebop & blues' },
+  { id: 'latin', label: 'Son cubano & bolero' },
+  { id: 'jarocho', label: 'Son jarocho' },
+  { id: 'huayno', label: 'Huayno & Andean' },
+  { id: 'folklore', label: 'Folklore & nueva canción' },
 ]
 
 export const JAZZ_SONGS: JazzSong[] = [
@@ -1050,5 +1054,540 @@ B
 A3
 | [Eb7] | [Dm6] | [Eb7] | [Dm6] |
 | [Eb7] | [Dm6] | [Em7b5] [A7] | [Dm] |`,
+  },
+
+  // ---------- Son cubano & bolero ----------
+  {
+    slug: 'lagrimas-negras',
+    title: 'Lágrimas Negras',
+    composer: 'Miguel Matamoros',
+    key: 'Dm',
+    bpm: 96,
+    style: 'Son cubano / bolero',
+    form: 'Intro + AAB 32 bars',
+    category: 'latin',
+    body: `Intro
+| [Dm] | [D7] | [Gm] | [A7] |
+| [Dm] | [A7] | [Dm] | [A7] |
+
+A1
+| [Dm] | [D7] | [Gm] | [Gm] |
+| [C7] | [F] | [Dm] | [A7] |
+
+A2
+| [Dm] | [D7] | [Gm] | [Gm] |
+| [C7] | [F] | [A7] | [Dm] |
+
+B (coro)
+| [Dm] | [A7] | [Gm] | [A7] |
+| [Dm] | [A7] | [Gm] | [Dm] |
+| [A7] | [Dm] | [A7] | [Dm] |
+
+C (el jardinero)
+| [Dm] | [A7] | [Dm] | [A7] |
+| [Dm] | [Gm] | [A7] | [Dm] |`,
+  },
+
+  // ---------- American songbook ----------
+  {
+    slug: 'nature-boy',
+    title: 'Nature Boy',
+    composer: 'eden ahbez',
+    key: 'Dm',
+    bpm: 72,
+    style: 'Ballad (Nat King Cole, 1961)',
+    form: "A B A B' — 32 bars",
+    category: 'songbook',
+    body: `A1
+| [A7] | [Dm] | [Gm] | [A7] |
+| [Dm] | [Gm7] | [A] | [A7] |
+| [Dm] | [Dm7] | [Dm7] | [Dm6] |
+| [Gm7] | [Dm] | [A7] | [A7] |
+
+A2
+| [Dm] | [Gm] | [A7] | [Dm] |
+| [Gm7] | [A] | [A7] | [Dm] |
+| [Dm7] | [Dm7] | [Dm6] | [Gm7] |
+| [Dm] | [A7] | [A7] | [A7] |
+
+B
+| [Cdim] | [Gm7] | [Em] | [Dm] |
+| [Dm7] | [Em] | [A7] | [Em] |
+| [A7] | [Em] | [A7] | [Aaug] |
+| [Dm] | [A7] | [Dm] | [Dm] |`,
+  },
+
+  // ---------- Son jarocho (Veracruz) ----------
+  // Fiddle-and-jarana music: a copla in minor or major, then a zapateado break on the
+  // same two chords. The jarana carries the rhythm, so the chart stays very plain.
+  {
+    slug: 'la-bamba',
+    title: 'La Bamba',
+    composer: 'Traditional (Veracruz)',
+    key: 'C',
+    bpm: 105,
+    style: 'Son jarocho',
+    form: 'Intro + copla + zapateado',
+    category: 'jarocho',
+    body: `Intro
+| [C] | [F] | [G] | [C] |
+| [C] | [F] | [G] | [C] |
+
+Copla
+| [C] | [F] | [G] | [C] |
+| [C] | [F] | [G] | [C] |
+
+Zapateado
+| [F] | [G] | [C] | [C] |
+| [F] | [G] | [C] | [C] |`,
+  },
+  {
+    slug: 'el-cascabel',
+    title: 'El Cascabel',
+    composer: 'Lorenzo Barcelata',
+    key: 'Am',
+    bpm: 112,
+    style: 'Son jarocho',
+    form: 'Intro + copla + estribillo',
+    category: 'jarocho',
+    body: `Intro
+| [Am] | [E7] | [Am] | [E7] |
+
+Copla
+| [Am] | [Dm] | [G] | [C] |
+| [F] | [Dm] | [E7] | [Am] |
+
+Estribillo
+| [C] | [G] | [Am] | [E7] |
+| [Dm] | [Am] | [E7] | [Am] |
+
+Jarana solo
+| [Am] [G] | [F] [E7] | [Am] [G] | [F] [E7] |`,
+  },
+  {
+    slug: 'la-bruja',
+    title: 'La Bruja',
+    composer: 'Traditional (Veracruz)',
+    key: 'Am',
+    bpm: 110,
+    style: 'Son jarocho',
+    form: 'Intro + copla + estribillo',
+    category: 'jarocho',
+    body: `Intro
+| [Am] | [E7] | [Am] | [E7] |
+
+Copla
+| [Am] | [Dm] | [Am] | [E7] |
+| [Am] | [Dm] | [E7] | [Am] |
+
+Estribillo
+| [C] | [G] | [Dm] | [Am] |
+| [F] | [E7] | [Am] | [Am] |`,
+  },
+  {
+    slug: 'el-siquisiri',
+    title: 'El Siquisirí',
+    composer: 'Traditional (Veracruz)',
+    key: 'A',
+    bpm: 104,
+    style: 'Son jarocho',
+    form: 'Intro + copla + estribillo',
+    category: 'jarocho',
+    body: `Intro
+| [A] | [E7] | [A] | [E7] |
+
+Copla
+| [A] | [D] | [A] | [E7] |
+| [A] | [D] | [E7] | [A] |
+
+Estribillo
+| [D] | [A] | [E7] | [A] |
+| [D] | [B7] | [E7] | [A] |`,
+  },
+  {
+    slug: 'balaju',
+    title: 'Balajú',
+    composer: 'Traditional (Veracruz)',
+    key: 'D',
+    bpm: 100,
+    style: 'Son jarocho',
+    form: 'Intro + copla + estribillo',
+    category: 'jarocho',
+    body: `Intro
+| [D] | [A7] | [D] | [A7] |
+
+Copla
+| [D] | [G] | [D] | [A7] |
+| [D] | [G] | [A7] | [D] |
+
+Estribillo
+| [G] | [D] | [A7] | [D] |
+| [G] | [D] | [A7] | [D] |`,
+  },
+
+  // ---------- Huayno & Andean ----------
+  // Andean huayno sits on a galloping 2/4 with i - VII - VI - V7, and the coro lifts
+  // to the relative major. The fuga is the same tune at double speed.
+  {
+    slug: 'aguila-andina',
+    title: 'Águila Andina',
+    composer: 'Traditional (Andean)',
+    key: 'Am',
+    bpm: 108,
+    style: 'Huayno',
+    form: 'Intro + AABB + fuga',
+    category: 'huayno',
+    body: `Intro
+| [Am] | [G] | [F] | [E7] |
+
+A1
+| [Am] | [Am] | [G] | [G] |
+| [F] | [F] | [E7] | [E7] |
+
+A2
+| [Am] | [Am] | [G] | [G] |
+| [F] | [E7] | [Am] | [Am] |
+
+B
+| [C] | [C] | [G] | [G] |
+| [F] | [E7] | [Am] | [Am] |
+
+Fuga
+| [Am] [G] | [F] [E7] | [Am] [G] | [F] [E7] |
+| [Am] [G] | [F] [E7] | [Am] | [Am] |`,
+  },
+  {
+    slug: 'ojos-azules',
+    title: 'Ojos Azules',
+    composer: 'Traditional (Cusco)',
+    key: 'Am',
+    bpm: 100,
+    style: 'Huayno',
+    form: 'Intro + AA + fuga',
+    category: 'huayno',
+    body: `Intro
+| [Am] | [G] | [F] | [E7] |
+
+A1
+| [Am] | [G] | [F] | [E7] |
+| [Am] | [C] | [G] | [Am] |
+
+A2
+| [Am] | [G] | [F] | [E7] |
+| [Am] | [C] | [E7] | [Am] |
+
+Fuga
+| [Am] [G] | [F] [E7] | [Am] [G] | [F] [E7] |`,
+  },
+  {
+    slug: 'valicha',
+    title: 'Valicha',
+    composer: 'Miguel Ángel Hurtado',
+    key: 'Am',
+    bpm: 104,
+    style: 'Huayno cusqueño',
+    form: 'Intro + AABB + fuga',
+    category: 'huayno',
+    body: `Intro
+| [Am] | [E7] | [Am] | [E7] |
+
+A1
+| [Am] | [Am] | [G] | [G] |
+| [F] | [E7] | [Am] | [Am] |
+
+A2
+| [Am] | [Am] | [G] | [G] |
+| [F] | [E7] | [Am] | [Am] |
+
+B
+| [C] | [C] | [G] | [G] |
+| [F] | [E7] | [Am] | [Am] |
+
+Fuga
+| [Am] [G] | [F] [E7] | [Am] [G] | [F] [E7] |`,
+  },
+  {
+    slug: 'carnaval-de-ayacucho',
+    title: 'Carnaval de Ayacucho',
+    composer: 'Traditional (Ayacucho)',
+    key: 'Dm',
+    bpm: 116,
+    style: 'Huayno / carnaval',
+    form: 'Intro + AABB + fuga',
+    category: 'huayno',
+    body: `Intro
+| [Dm] | [C] | [Bb] | [A7] |
+
+A1
+| [Dm] | [Dm] | [C] | [C] |
+| [Bb] | [Bb] | [A7] | [A7] |
+
+A2
+| [Dm] | [Dm] | [C] | [C] |
+| [Bb] | [A7] | [Dm] | [Dm] |
+
+B
+| [F] | [F] | [C] | [C] |
+| [Bb] | [A7] | [Dm] | [Dm] |
+
+Fuga
+| [Dm] [C] | [Bb] [A7] | [Dm] [C] | [Bb] [A7] |`,
+  },
+  {
+    slug: 'el-condor-pasa',
+    title: 'El Cóndor Pasa',
+    composer: 'Daniel Alomía Robles',
+    key: 'Em',
+    bpm: 96,
+    style: 'Sanjuanito / huayno',
+    form: 'Intro + AABB + fuga',
+    category: 'huayno',
+    body: `Intro
+| [Em] | [B7] | [Em] | [B7] |
+
+A1
+| [Em] | [Em] | [B7] | [B7] |
+| [Em] | [G] | [D] | [Em] |
+
+A2
+| [Em] | [Em] | [B7] | [B7] |
+| [Em] | [G] | [B7] | [Em] |
+
+B
+| [G] | [G] | [D] | [D] |
+| [Em] | [B7] | [Em] | [Em] |
+
+Fuga
+| [Em] [D] | [C] [B7] | [Em] [D] | [C] [B7] |`,
+  },
+  {
+    slug: 'virgenes-del-sol',
+    title: 'Vírgenes del Sol',
+    composer: 'Jorge Bravo de Rueda',
+    key: 'Em',
+    bpm: 100,
+    style: 'Sanjuanito / huayno',
+    form: 'Intro + AABB + fuga',
+    category: 'huayno',
+    body: `Intro
+| [Em] | [D] | [C] | [B7] |
+
+A1
+| [Em] | [Em] | [D] | [D] |
+| [C] | [C] | [B7] | [B7] |
+
+A2
+| [Em] | [Em] | [D] | [D] |
+| [C] | [B7] | [Em] | [Em] |
+
+B
+| [G] | [G] | [D] | [D] |
+| [C] | [B7] | [Em] | [Em] |
+
+Fuga
+| [Em] [D] | [C] [B7] | [Em] [D] | [C] [B7] |`,
+  },
+
+  // ---------- Folklore & nueva canción ----------
+  {
+    slug: 'mi-querencia',
+    title: 'Mi Querencia',
+    composer: 'Simón Díaz',
+    key: 'Em',
+    bpm: 96,
+    style: 'Pasaje / joropo llanero',
+    form: 'Coplas AABB',
+    category: 'folklore',
+    body: `A1
+| [Em] [B7] | [Em] | [G] | [C] |
+| [B7] | [Em] | [B7] | [Em] |
+
+A2
+| [D] | [G] | [F#] | [B7] |
+| [Am] | [Em] | [B7] | [Em] |
+
+B1
+| [Em] [B7] | [Em] | [Am] | [Em] |
+| [B7] | [Em] | [B7] | [Em] |
+
+B2
+| [D] | [G] | [F#] | [B7] |
+| [Am] | [Em] | [B7] | [Em] [Bm] |`,
+  },
+  {
+    slug: 'gracias-a-la-vida',
+    title: 'Gracias a la Vida',
+    composer: 'Violeta Parra (Mercedes Sosa)',
+    key: 'Am',
+    bpm: 100,
+    style: 'Nueva canción',
+    form: 'AAB',
+    category: 'folklore',
+    body: `A1
+| [Am] | [Dm] | [G] | [C] |
+| [F] | [Dm] | [E7] | [Am] |
+
+A2
+| [Am] | [Dm] | [G] | [C] |
+| [F] | [E7] | [Am] | [Am] |
+
+B
+| [C] | [G] | [Am] | [F] |
+| [Dm] | [Am] | [E7] | [Am] |`,
+  },
+  {
+    slug: 'alfonsina-y-el-mar',
+    title: 'Alfonsina y el Mar',
+    composer: 'Ariel Ramírez / Félix Luna (Mercedes Sosa)',
+    key: 'Am',
+    bpm: 76,
+    style: 'Zamba / canción',
+    form: 'Intro + AAB',
+    category: 'folklore',
+    body: `Intro
+| [Am] | [Dm] | [E7] | [Am] |
+
+A1
+| [Am] | [Dm] | [G] | [C] |
+| [F] | [Dm] | [E7] | [Am] |
+
+A2
+| [Am] | [Dm] | [G] | [C] |
+| [F] | [Bm7b5] | [E7] | [Am] |
+
+B
+| [C] | [F] | [Dm] | [Am] |
+| [Bm7b5] | [E7] | [Am] | [Am] |`,
+  },
+  {
+    slug: 'todo-cambia',
+    title: 'Todo Cambia',
+    composer: 'Julio Numhauser (Mercedes Sosa)',
+    key: 'Am',
+    bpm: 92,
+    style: 'Nueva canción',
+    form: 'AB',
+    category: 'folklore',
+    body: `A
+| [Am] | [Dm] | [G] | [C] |
+| [F] | [Dm] | [E7] | [Am] |
+
+B
+| [C] | [G] | [Am] | [Am] |
+| [F] | [E7] | [Am] | [Am] |`,
+  },
+  {
+    slug: 'solo-le-pido-a-dios',
+    title: 'Sólo le Pido a Dios',
+    composer: 'León Gieco (Mercedes Sosa)',
+    key: 'Em',
+    bpm: 84,
+    style: 'Nueva canción',
+    form: 'AAB',
+    category: 'folklore',
+    body: `A
+| [Em] | [Em] | [D] | [D] |
+| [C] | [C] | [B7] | [B7] |
+
+A2
+| [Em] | [Em] | [D] | [D] |
+| [C] | [B7] | [Em] | [Em] |
+
+B
+| [G] | [D] | [Em] | [C] |
+| [G] | [B7] | [Em] | [Em] |`,
+  },
+  {
+    slug: 'como-la-cigarra',
+    title: 'Como la Cigarra',
+    composer: 'María Elena Walsh (Mercedes Sosa)',
+    key: 'G',
+    bpm: 92,
+    style: 'Canción',
+    form: 'AB',
+    category: 'folklore',
+    body: `A
+| [G] | [G] | [C] | [C] |
+| [G] | [D] | [G] | [G] |
+
+B
+| [Em] | [B7] | [C] | [G] |
+| [Am] | [D] | [G] | [G] |`,
+  },
+  {
+    slug: 'los-hermanos',
+    title: 'Los Hermanos',
+    composer: 'Atahualpa Yupanqui',
+    key: 'Am',
+    bpm: 80,
+    style: 'Canción',
+    form: 'AAB',
+    category: 'folklore',
+    body: `A1
+| [Am] | [Am] | [Dm] | [Dm] |
+| [Am] | [E7] | [Am] | [Am] |
+
+A2
+| [Am] | [Am] | [Dm] | [Dm] |
+| [Am] | [E7] | [Am] | [Am] |
+
+B
+| [C] | [C] | [G] | [G] |
+| [Dm] | [E7] | [Am] | [Am] |`,
+  },
+  {
+    slug: 'el-arriero',
+    title: 'El Arriero',
+    composer: 'Atahualpa Yupanqui',
+    key: 'Em',
+    bpm: 88,
+    style: 'Canción / milonga',
+    form: 'AAB',
+    category: 'folklore',
+    body: `A
+| [Em] | [Em] | [D] | [D] |
+| [C] | [B7] | [Em] | [Em] |
+
+A2
+| [Em] | [Em] | [D] | [D] |
+| [C] | [B7] | [Em] | [Em] |
+
+B
+| [G] | [D] | [C] | [Em] |
+| [G] | [B7] | [Em] | [Em] |`,
+  },
+  {
+    slug: 'luna-tucumana',
+    title: 'Luna Tucumana',
+    composer: 'Atahualpa Yupanqui',
+    key: 'Am',
+    bpm: 96,
+    style: 'Zamba',
+    form: 'AB',
+    category: 'folklore',
+    body: `A
+| [Am] | [Dm] | [Am] | [E7] |
+| [Am] | [Dm] | [E7] | [Am] |
+
+B
+| [C] | [G] | [Am] | [F] |
+| [Dm] | [E7] | [Am] | [Am] |`,
+  },
+  {
+    slug: 'caminito-del-indio',
+    title: 'Caminito del Indio',
+    composer: 'Atahualpa Yupanqui',
+    key: 'Em',
+    bpm: 84,
+    style: 'Canción',
+    form: 'AAB',
+    category: 'folklore',
+    body: `A
+| [Em] | [Em] | [B7] | [B7] |
+| [Em] | [C] | [B7] | [Em] |
+
+B
+| [G] | [D] | [Em] | [Em] |
+| [C] | [B7] | [Em] | [Em] |`,
   },
 ]
