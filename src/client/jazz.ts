@@ -2017,7 +2017,7 @@ A2
 | [Bb] [Bbm] [F] [F/E] | [Am7] |
 | [C9] [F6] [F6/9] [Am7b5] | [D7] |
 
-B
+Bridge
 | [Bbmaj7] | [Bbm7] | [F] | [F] |
 | [Gm7] | [C7] | [F6] | [C7] |
 
