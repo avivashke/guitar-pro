@@ -30,6 +30,7 @@ export type Song = {
   body: string // chord sheet text (ChordPro or plain)
   lyrics?: LyricVersion[] // lyrics in one or more languages
   note?: string // a plain note shown with the song, e.g. why it has no words
+  tip?: string // an easier way to play it, e.g. a capo and open shapes
   source?: string
   sourceUrl?: string
   audioUrl?: string

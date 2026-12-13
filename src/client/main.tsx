@@ -1259,6 +1259,7 @@ function App() {
       // up when the song opens, the same as any other song.
       lyrics: song.lyrics ? [{ lang: 'es', text: song.lyrics, source: 'sheet' as const }] : undefined,
       note: song.note,
+      tip: song.tip,
       source: 'jazz',
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -1686,6 +1687,7 @@ function App() {
                   : ''}
             </p>
           )}
+          {currentSong.tip && <p className="song-tip">💡 {currentSong.tip}</p>}
           <ChordSheet
             text={sheetBody}
             onChordClick={setChordModal}

@@ -49,6 +49,7 @@ button.active { background: #4a7a5a; }
 .shift-buttons button { min-width: 36px; min-height: 36px; padding: 0 8px; font-size: 17px; line-height: 1; border: 1px solid #2a2f2a; border-radius: 8px; background: #1a1f1a; color: #d4a574; }
 .shift-buttons input { width: 48px; text-align: center; }
 .song-key-note { font-size: 12.5px; color: #a7b897; margin: -2px 0 12px; }
+.song-tip { font-size: 13px; color: #e8e6e1; background: #1d231d; border-left: 3px solid #d4a574; border-radius: 8px; padding: 8px 12px; margin: 0 0 12px; }
 .chord-sheet { font-family: 'Menlo', monospace; font-size: 14px; line-height: 1.6; padding: 16px; background: #161a16; border-radius: 12px; border: 1px solid #2a2f2a; white-space: pre-wrap; }
 .sheet-line { min-height: 1.4em; }
 .chord-line { color: #d4a574; font-weight: 600; margin: 2px 0; }

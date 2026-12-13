@@ -22,6 +22,8 @@ export type JazzSong = {
   lyrics?: string
   // A plain sentence shown on the chart and with the song, e.g. why it carries no words.
   note?: string
+  // How to play it more easily, e.g. a capo and open shapes. Shown above the chart.
+  tip?: string
 }
 
 export const JAZZ_CATEGORIES: { id: JazzCategory | 'all'; label: string }[] = [
@@ -1967,6 +1969,7 @@ Ending
     category: 'pop',
     source: 'Ultimate Guitar / GuitarTuna tab in C#m (GuitarTuna also gives a capo-4 Em version)',
     note: 'Chords only: the words and music are Rodrigo Amarante’s (2015) and are not included.',
+    tip: 'Beginner version: put a capo on fret 4 and play open Am–Dm–E7 shapes. You hear C#m–F#m–G#7, the same chords as the chart.',
     body: `Intro
 | [C#m] | [D#m7b5] | [G#7] | [C#m] |
 | [C#m] | [D#m7b5] | [G#7] | [C#m] |
