@@ -1955,4 +1955,79 @@ Bridge
 Ending
 | [G#m] | [G#m] |`,
   },
+
+  {
+    slug: 'tuyo-narcos',
+    title: 'Tuyo (Narcos theme)',
+    composer: 'Rodrigo Amarante',
+    key: 'C#m',
+    bpm: 111,
+    style: 'Pop',
+    form: 'Intro + verse + pre-chorus + chorus',
+    category: 'pop',
+    source: 'Ultimate Guitar / GuitarTuna tab in C#m (GuitarTuna also gives a capo-4 Em version)',
+    note: 'Chords only: the words and music are Rodrigo Amarante’s (2015) and are not included.',
+    body: `Intro
+| [C#m] | [D#m7b5] | [G#7] | [C#m] |
+| [C#m] | [D#m7b5] | [G#7] | [C#m] |
+| [G#7] | [C#m] | [C#m] | [C#m] |
+
+Verse
+| [C#m] | [D#m7b5] | [G#7] [C#m] | [C#m] |
+| [C#m] | [D#m7b5] | [G#7] [C#m] | [C#7b9] |
+| [F#m7] | [B7] [E] | [A] [D#m7b5] | [G#7] [C#m] |
+| [F#m7] | [B7] [E] | [A] [D#m7b5] | [G#7] [C#m] |
+
+Pre-chorus
+| [A] | [G#7] | [A] | [G#7] |
+| [A] | [G#7] | [G#7] | [G#7] |
+
+Chorus
+| [C#m] [B] | [A] [G#7] | [C#m] | [C#m] |
+| [C#m] [B] | [A] [G#7] | [C#m] | [C#m] |
+
+Ending
+| [F#m7] | [G#7] | [C#m] | [C#m] |`,
+  },
+
+  // ---------- American songbook ----------
+  {
+    slug: 'goodnight-my-love',
+    title: 'Goodnight My Love',
+    composer: 'Harry Revel & Mack Gordon',
+    key: 'F',
+    bpm: 100,
+    style: 'Swing ballad',
+    form: 'AABA 32 bars',
+    category: 'songbook',
+    source: 'The standard G changes (Gordon/Revel, 1936) moved down a whole step to F; tempo is approximate for the Benny Goodman / Ella Fitzgerald take of 5 Nov 1936.',
+    note: 'Chords only: the words and music are Harry Revel’s and Mack Gordon’s (1936) and are not included. Ella Fitzgerald sang it with Benny Goodman.',
+    body: `Intro
+| [F6] | [Gm7] | [C7] | [F6] |
+
+A1
+| [C9] [F6] [F6/9] [F6] | [Am7b5] [C7] |
+| [Gm7] [C9] [Gm7] [Bbdim] | [F6] |
+| [Fmaj7] [Am7] [Abm7] [Gm7] | [Bb] [Bbmaj7] [Bbm] [Bbm7] |
+| [D] [Daug7] [D7] [G7] | [Fdim] [C7] |
+
+A2
+| [C9] [F6] [F6/9] [F6] | [Am7b5] [C7] |
+| [Gm7] [C9] [Gm7] [Bbdim] | [Fdim] |
+| [Bb] [Bbm] [F] [F/E] | [Am7] |
+| [C9] [F6] [F6/9] [Am7b5] | [D7] |
+
+B
+| [Bbmaj7] | [Bbm7] | [F] | [F] |
+| [Gm7] | [C7] | [F6] | [C7] |
+
+A3
+| [C9] [F6] [F6/9] [F6] | [Am7b5] [C7] |
+| [Gm7] [C9] [Gm7] [Bbdim] | [F6] |
+| [Fmaj7] [Am7] [Abm7] [Gm7] | [Bb] [Bbmaj7] [Bbm] [Bbm7] |
+| [D] [Daug7] [D7] [G7] | [Fdim] [C7] |
+
+Ending
+| [Bb] [Gm7] | [C9] [C7] | [F6] | [F6] |`,
+  },
 ]
